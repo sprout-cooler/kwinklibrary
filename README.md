@@ -79,8 +79,16 @@
 ### 方式一：`.fpk` 手动安装（当前唯一方式）
 
 **本应用暂不上架飞牛应用中心**（已定，2026-12-20；待真机跑顺、图标与截图定稿后再议）。
-从发行版页面（Gitee / GitCode / GitHub 的 Releases）下载 `kwinklibrary_<版本>_<平台>_<日期>.fpk`，
-在「应用中心 → 手动安装」里选择该文件。**只从发行版页面获取安装包，不要用来源不明的 fpk。**
+安装包 `kwinklibrary_<版本>_<平台>_<日期>.fpk` 只在下面两个发行版页面提供（两个内容一致，附件 sha256 可直接对照
+`releases/CHECKSUMS.txt`）：
+
+| 平台 | 发行版页面 | 有什么 |
+|---|---|---|
+| Gitee（主远端） | <https://gitee.com/cool_fashion_palace_2514978304/kwinklibrary/releases> | `.fpk` + 源码包 |
+| GitHub（镜像） | <https://github.com/sprout-cooler/kwinklibrary/releases> | `.fpk` + 源码包 |
+| GitCode（镜像） | <https://gitcode.com/qq_38832318/kwinklibrary/releases> | **只有平台自动生成的 tag 源码归档**（`v0.1.2.tar.gz` 等）；它没有附件上传接口，**`.fpk` 请到 Gitee 或 GitHub 下载** |
+
+在「应用中心 → 手动安装」里选择下载好的 `.fpk`。**只从上面的发行版页面获取安装包，不要用来源不明的 fpk。**
 
 **首次启动会慢一些**：容器首次创建、初始化书库需要时间。判断标准是「应用页面能打开并出现登录页」，
 而不是「安装进度条走完」。
@@ -343,10 +351,11 @@ docker run -d --name kwinklibrary \
 | 项目 | 用途 | 地址 |
 |---|---|---|
 | 官网 | 项目对外主页 | <https://blog.kwink.cn> |
-| Gitee 仓库 | 主远端 | **待建**（占位：`https://gitee.com/cool_fashion_palace_2514978304/kwinklibrary`） |
-| GitCode 仓库 | 镜像远端 | **待建**（占位：`https://gitcode.com/qq_38832318/kwinklibrary`） |
+| Gitee 仓库 | 主远端（公开） | <https://gitee.com/cool_fashion_palace_2514978304/kwinklibrary> |
+| GitHub 仓库 | 镜像（公开） | <https://github.com/sprout-cooler/kwinklibrary> |
+| GitCode 仓库 | 镜像（公开，仅源码归档，无附件） | <https://gitcode.com/qq_38832318/kwinklibrary> |
 
-> 仓库地址以 `git remote -v` 为唯一事实来源；上表两行为**占位**，建仓后以实际地址替换。
+> 仓库地址以 `git remote -v` 为唯一事实来源。
 > `manifest` 的 `maintainer_url` / `distributor_url` 统一填官网，仓库地址只放文档，避免两处漂移。
 
 ---

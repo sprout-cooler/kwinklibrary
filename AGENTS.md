@@ -136,7 +136,7 @@
 | 官网 | 项目对外主页 | <https://blog.kwink.cn> |
 | Gitee 仓库 | 主远端 | `git@gitee.com:cool_fashion_palace_2514978304/kwinklibrary.git`（已公开；v0.1.2 发行版两个附件匿名 sha256 比对通过） |
 | GitCode 仓库 | 镜像远端 | `git@gitcode.com:qq_38832318/kwinklibrary.git`（公开；发行版已建，平台无附件上传 API，fpk 需网页端补传） |
-| GitHub 仓库 | 镜像远端 | `git@github.com:sprout-cooler/kwinklibrary.git`（**仓库尚未创建**：本机两处令牌（GCM 与 `~/.workbuddy/credentials/fpk-release/tokens.enc`）是同一个，读权限可用、写操作返回 `403` 且要求 `administration=write`） |
+| GitHub 仓库 | 镜像远端 | `git@github.com:sprout-cooler/kwinklibrary.git`（公开；默认分支 master；v0.1.2 发行版两个附件匿名 sha256 比对通过） |
 
 > 以 `git remote -v` 为唯一事实来源；remote URL 绝不含明文 token（一律 SSH）。
 

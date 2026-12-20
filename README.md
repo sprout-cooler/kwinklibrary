@@ -116,6 +116,21 @@ docker run -d --name kwinklibrary \
 > 容器内固定路径：配置 `/config`、书库 **`/calibre-library`**（不是 `/books`）、自动入库 `/cwa-book-ingest`；
 > Web 端口 `8083`。`PUID`/`PGID` 决定容器内 `abc` 用户的 uid/gid，须与三个目录的属主一致。
 
+### 方式三：离线导入镜像（镜像还没推到 Docker Hub 时走这个）
+
+`.fpk` 只装外壳，**镜像要另外存在**。NAS 上若还没有 `kwink/kwinklibrary:<本包版本>`，
+安装会在「初始化 docker-project」这一步失败 —— 平台自己 `docker compose up` 时拉不到镜像。
+
+1. 把 `releases/kwinklibrary_0.1.2_amd64_image.tar`（595 MB，**只含 amd64**）拷到 NAS；
+2. 在 NAS 上执行 `docker load -i kwinklibrary_0.1.2_amd64_image.tar`，
+   看到 `Loaded image: kwink/kwinklibrary:0.1.2` 才算导入成功；
+3. `docker images kwink/kwinklibrary` 确认 `0.1.2` 这个 tag 在本地；
+4. 再按「方式一」安装 `.fpk`。
+
+> 校验：`sha256sum kwinklibrary_0.1.2_amd64_image.tar` 应为
+> `81be0bfa6dab97ca418d17e42472401f89c8d6563d3faf58c1c2f34f5a96201a`（见 `releases/CHECKSUMS.txt`）。
+> **arm64 机型不能用这个 tar**（本仓库当前只构建了 amd64 镜像），需要 arm64 镜像另行构建。
+
 ---
 
 ## 首次配置
@@ -210,6 +225,17 @@ docker run -d --name kwinklibrary \
 
 ## 常见问题
 
+### 安装时提示「无法安装，安装时初始化 docker-project 失败」，向导也没出现
+
+- **原因**：飞牛在安装阶段就自己去 `docker compose up` 初始化 Docker 项目，而 compose 里的
+  `image: kwink/kwinklibrary:<版本>` 在 NAS 本地不存在、也拉不到（本项目镜像还没推到 Docker Hub）。
+  安装流程在这一步就中断，所以**向导都还没弹出来** —— 不是向导写坏了。
+- **处置**：先按「方式三：离线导入镜像」`docker load`，`docker images kwink/kwinklibrary` 能看到
+  对应版本后再重装。
+- **重装仍报同样错**：先 `docker rm -f kwinklibrary` 清掉上次残留容器 —— 容器名是固定的，
+  残留会让 compose 报名字冲突，症状与拉不到镜像很像。
+- 装成功但页面打不开，属于另一类问题，按下面「打不开页面 / 端口冲突」排查。
+
 ### 权限：入库失败 / 写入被拒
 
 - 容器以非 root 身份运行（上游用 `PUID` / `PGID` 指定，实测 `PUID=1000` → 容器内 `id abc` 为 `uid=1000`）；
@@ -301,7 +327,7 @@ docker run -d --name kwinklibrary \
 | `fpk/` | 飞牛应用包：`manifest`、`cmd/`、`config/`、`app/docker/`、`app/ui/` | 已落地，打包通过 |
 | `scripts/build-fpk.js` | 打包脚本（递增版本、门禁、归档、构建记录） | 已落地 |
 | `tools/check_fpk_package.py` | 打包门禁（包结构/版本一致/依赖闭包） | 已落地 |
-| `releases/` | **最终产物唯一落点**：`.fpk` / 镜像归档 / 源码包 + `build-log.json` | 有 1 个包（0.1.1） |
+| `releases/` | **最终产物唯一落点**：`.fpk` / 镜像归档 / 源码包 + `build-log.json` | 0.1.2 的 `.fpk` + amd64 离线镜像 tar（595 MB，校验值见 `CHECKSUMS.txt`） |
 | `AGENTS.md` | 本项目开发规则（引用上级 `../AGENTS.md`） | 已定稿 |
 
 受版本控制的中间产物（前端 `dist/`、容器内构建层等）留在原处并按忽略规则处理；

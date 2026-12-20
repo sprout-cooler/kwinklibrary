@@ -19,6 +19,11 @@ output/
 !releases/build-log.json
 !releases/CHECKSUMS.txt
 
+# 例外：`docker save` 出来的整镜像 tar（0.1.2 实测 595 MB）只在盘上留档、暂不入 git ——
+# 单个 595 MB 的 blob 会让仓库不可用，且 Gitee/GitCode 对单文件有上限，将来推远端必被拒。
+# 它的校验值记在 releases/CHECKSUMS.txt，需要入库时用 git add -f 显式添加。
+releases/**/*_image.tar
+
 # ── 依赖与构建中间产物 ──────────────────────────────────────────────────────
 node_modules/
 dist/

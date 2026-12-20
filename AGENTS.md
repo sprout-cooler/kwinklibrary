@@ -54,6 +54,15 @@
   **禁止**因为 amd64 成功就说镜像已发布；**禁止**只推单架构却按双架构对外声明。
 - **禁止覆盖已发布 tag**（需覆盖必须显式开关），**禁止 `latest` 指向残缺镜像**。
 - **令牌**只从环境变量 / 用户级令牌文件 / 本机 `docker login` 凭据读，绝不进仓库、文档、提交记录、日志。
+- **builder 固定 `fn-push`（2026-12-21 定稿）**：本机只此一个 docker-container builder，同时构建
+  `linux/amd64` + `linux/arm64`；本项目手工流程也一律写 `--builder fn-push`。
+  **不要再按项目或架构新建 builder**。它的 `buildkitd.toml` 含 `[dns] nameservers`
+  （223.5.5.5 / 119.29.29.29 / 180.76.76.76）与 docker.io mirrors（docker.fnnas.com / docker.1ms.run），
+  **创建时固化 —— 改配置只能 `docker buildx rm fn-push` 后按新配置重建**。
+- **构建必须 `--network host`**：本项目构建期要 `apt-get install patch`，不加会因 buildkit 容器网络差失败（实测踩过）。
+- **合成 index + 回读验证通过后删本地中间镜像** `:<版本>-amd64` / `:<版本>-arm64`
+  （曾把 Docker 数据盘顶到 89.83GB，清理后降到 17.30GB）；**只删本机，远端分架构 tag 保留**；
+  删前先判断镜像存在，不得因不存在而报错退出。手工流程见 `image/README.md` 第 ⑤ 步。
 - 构建脚本未落地前（当前状态），手工执行上述流程，并在交付说明里如实写明每一步的实际输出结论。
 
 ---

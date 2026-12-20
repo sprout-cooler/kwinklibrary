@@ -1,0 +1,17 @@
+#!/bin/bash
+# uninstall_callback —— 卸载后执行。只清理本项目自有、可重建的残留：
+#   容器与 compose 项目（docker compose down）
+# 不删除：data-share 共享目录（用户书库）、${TRIM_PKGVAR}（配置与运行数据）。
+
+COMPOSE_FILE="${TRIM_APPDEST}/app/docker/docker-compose.yaml"
+LOG_FILE="${TRIM_PKGVAR}/app.log"
+
+if [ -f "$COMPOSE_FILE" ]; then
+  if docker compose version >/dev/null 2>&1; then
+    docker compose --project-name kwinklibrary -f "$COMPOSE_FILE" down --remove-orphans >> "$LOG_FILE" 2>&1 || true
+  elif command -v docker-compose >/dev/null 2>&1; then
+    docker-compose --project-name kwinklibrary -f "$COMPOSE_FILE" down --remove-orphans >> "$LOG_FILE" 2>&1 || true
+  fi
+fi
+
+exit 0

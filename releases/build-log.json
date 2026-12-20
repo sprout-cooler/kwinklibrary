@@ -1,0 +1,32 @@
+[
+  {
+    "ts": "2026-12-20T15:37:01.051Z",
+    "appname": "kwinklibrary",
+    "version": "0.1.0",
+    "platform": "all",
+    "fpk": "kwinklibrary_0.1.0_all_20261220.fpk",
+    "cwa_ref": "v4.0.8",
+    "commit": null,
+    "note": "首个版本：镜像锁 CWA v4.0.8 + 豆瓣补丁 + 入库后删源文件不备份"
+  },
+  {
+    "ts": "2026-12-20T15:43:29.217Z",
+    "appname": "kwinklibrary",
+    "version": "0.1.1",
+    "platform": "all",
+    "fpk": "kwinklibrary_0.1.1_all_20261220.fpk",
+    "cwa_ref": "v4.0.8",
+    "commit": null,
+    "note": "首个对外版本：锁 CWA v4.0.8；豆瓣封面/检索修复；入库确认后删源文件且不留备份"
+  },
+  {
+    "ts": "2026-12-20T15:48:22.398Z",
+    "appname": "kwinklibrary",
+    "version": "0.1.1",
+    "platform": "all",
+    "fpk": "kwinklibrary_0.1.1_all_20261220.fpk",
+    "cwa_ref": "v4.0.8",
+    "commit": null,
+    "note": "首个对外版本（manifest changelog 对齐 README 后重建）"
+  }
+]

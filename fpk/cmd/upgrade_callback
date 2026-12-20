@@ -1,0 +1,18 @@
+#!/bin/bash
+# upgrade_callback —— 升级后执行。
+#   1. 记录版本变化（排障时用于判断「换了镜像但行为没变」）
+#   2. 确认运行数据目录仍在（升级不应丢数据）
+#
+# 旧版本库结构由 CWA 自己在启动时迁移，本项目不介入。
+# 镜像 tag 随版本变化（app/docker/docker-compose.yaml 由构建脚本回填），
+# 新容器必然用新镜像重建，不会误命中上一版缓存。
+LOG_FILE="${TRIM_PKGVAR}/app.log"
+mkdir -p "${TRIM_PKGVAR}" 2>/dev/null || true
+
+echo "$(date '+%Y-%m-%d %H:%M:%S') - upgraded: ${TRIM_OLD_APPVER:-?} -> ${TRIM_APPVER:-?}" >> "$LOG_FILE"
+
+if [ ! -d "${TRIM_PKGVAR}/config" ]; then
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - WARN: ${TRIM_PKGVAR}/config 不存在，配置可能在升级中丢失" >> "$LOG_FILE"
+fi
+
+exit 0

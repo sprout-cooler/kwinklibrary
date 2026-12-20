@@ -1,0 +1,3 @@
+占位文件：fnOS 包结构校验要求存在 wizard/ 目录（见开发者文档「应用包结构」表格）。
+本应用没有安装/升级/卸载/配置向导，因此不在 wizard/ 下放 install / upgrade / uninstall / config
+——放了会被平台当成向导表单去解析。此文件仅用于让目录随 Git 留存。

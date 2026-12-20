@@ -1,0 +1,35 @@
+; kwinklibrary —— 飞牛 fnOS 上的自建电子书库（基线 Calibre-Web Automated）
+;
+; Docker 化应用：compose 编排 + 独立端口直连（service_port）
+;   1. 架构差异由镜像承载（kwink/kwinklibrary 双架构）→ platform=all
+;   2. 入口形态：service_port 直连，暂不做统一网关反代（已定，见 docs/开发文档.md §1.1）
+;   3. 书库与自动入库目录放 data-share 共享目录（用户可用「文件」App / SMB 直接投书）
+;      共享名定死：kwinklibrary/books、kwinklibrary/ingest
+;   4. 配置与运行数据挂 ${TRIM_PKGVAR}（升级保留）
+;   5. platform=all ≠ 镜像多架构：镜像自身仍须 x86_64 + arm64 双架构
+appname=kwinklibrary
+version=0.1.1
+display_name=KwinkLibrary 电子书库
+desc=第三方二创，非官方发行版。扔进去就入库、入库就转格式的自建电子书库：共享目录投书自动入库，内置 calibre 按设定格式转换，元数据与封面支持豆瓣检索（封面经服务端代理拉取，不再 418）。<br>基于 Calibre-Web Automated，与 Calibre-Web / LinuxServer.io / calibre 官方团队无隶属或背书关系。
+source=thirdparty
+
+platform=all
+
+maintainer=kwink
+distributor=kwink
+
+; 对外身份字段：应用中心上架审核会实际抓取这两个地址，不可留占位符
+maintainer_url=https://blog.kwink.cn
+distributor_url=https://blog.kwink.cn
+
+desktop_uidir=ui
+desktop_applaunchname=kwinklibrary.main
+
+os_min_version=1.1.3100
+ctl_stop=true
+
+; 入口形态：独立端口直连（已定）。容器内 CWA 监听 8083，宿主机映射到 service_port。
+service_port=39233
+checkport=true
+
+changelog=0.1.1：首个版本。共享目录投书自动入库（书库 kwinklibrary/books、投书口 kwinklibrary/ingest），入库确认成功后删除源文件且不留备份（失败时源文件保留，不会被吞）；入库后按设定格式自动转换；豆瓣元数据检索（ISBN 直查 + subject_suggest 建议接口，封面经服务端代理拉取解决 418）。基线锁定 Calibre-Web-Automated v4.0.8。

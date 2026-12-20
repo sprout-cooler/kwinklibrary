@@ -1,0 +1,184 @@
+#!/bin/bash
+# cmd/main —— kwinklibrary Docker 化应用生命周期脚本
+#
+# 退出码约定（fnOS 读取）：
+#   start/stop/install/uninstall  0=成功 1=失败
+#   status                        0=运行中 3=未运行 1=失败
+#
+# Docker 化应用不直接跑进程，而是 docker compose 编排；status 必须查
+# container_name，且该名称必须与 app/docker/docker-compose.yaml 一致。
+
+LOG_FILE="${TRIM_PKGVAR}/app.log"
+COMPOSE_DIR="${TRIM_APPDEST}/app/docker"
+COMPOSE_FILE="${COMPOSE_DIR}/docker-compose.yaml"
+# 必须与 compose 里的 container_name 完全一致
+CONTAINER_NAME="kwinklibrary"
+
+mkdir -p "${TRIM_PKGVAR}" 2>/dev/null
+
+log_msg() {
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "$LOG_FILE"
+}
+
+err_msg() {
+  echo "$1" > "${TRIM_TEMP_LOGFILE:-/dev/null}" 2>/dev/null || true
+  log_msg "ERROR: $1"
+}
+
+# 解析 compose 调用方式：优先 docker compose（v2 插件），回退 docker-compose（v1）
+compose() {
+  if docker compose version >/dev/null 2>&1; then
+    docker compose --project-name kwinklibrary -f "$COMPOSE_FILE" "$@"
+  elif command -v docker-compose >/dev/null 2>&1; then
+    docker-compose --project-name kwinklibrary -f "$COMPOSE_FILE" "$@"
+  else
+    return 127
+  fi
+}
+
+check_container() {
+  # 0=运行中 1=未运行
+  docker inspect -f '{{.State.Running}}' "$CONTAINER_NAME" 2>/dev/null | grep -q '^true$'
+}
+
+# ── data-share 真实宿主路径解析 ───────────────────────────────────────────────
+#
+# ⚠️ 这里有一个极易踩、且症状极具欺骗性的坑（项目群真机实测 192.168.31.204）：
+#    data-share 声明的 "kwinklibrary/books" 实际落在
+#      /vol<N>/@appshare/kwinklibrary/books
+#    而不是 ${TRIM_APPDEST}/share（那指向 /vol<N>/@appcenter/kwinklibrary/share，
+#    是安装目录里的空壳）。
+#    挂错的表现：容器 healthy、页面能打开、接口全 200，但往 ingest 投书毫无反应，
+#    看起来像「监听坏了」，其实是挂在空目录上。
+#
+# 取值顺序（不依赖共享目录的声明顺序，避免多一个共享就整体错位）：
+#   1. TRIM_DATA_SHARE_PATHS 里 basename 与共享名一致的项（fnOS 注入，`:` 分隔）
+#   2. /vol*/@appshare/kwinklibrary/<name> 通配兜底（卷号不同也能命中）
+#   3. 实测路径硬兜底
+#
+# 注：本机没有 fnOS，无法验证「注入列表的顺序是否等于声明顺序」，所以这里
+#     刻意不按位置取，只按目录名匹配 —— 位置推断未实测，不写进逻辑。
+resolve_data_share_dir() {
+  local share_name="$1"
+  local candidate=""
+  local matched=""
+
+  if [ -n "${TRIM_DATA_SHARE_PATHS:-}" ]; then
+    local IFS_OLD="$IFS"
+    IFS=':'
+    for candidate in $TRIM_DATA_SHARE_PATHS; do
+      if [ -d "$candidate" ] && [ "$(basename "$candidate")" = "$share_name" ]; then
+        matched="$candidate"
+        break
+      fi
+    done
+    IFS="$IFS_OLD"
+  fi
+
+  if [ -n "$matched" ]; then
+    echo "$matched"
+    return 0
+  fi
+
+  local cand
+  for cand in /vol*/@appshare/kwinklibrary/"$share_name"; do
+    if [ -d "$cand" ]; then
+      echo "$cand"
+      return 0
+    fi
+  done
+
+  echo "/vol2/@appshare/kwinklibrary/$share_name"
+}
+
+start_app() {
+  log_msg "Starting kwinklibrary..."
+  [ -f "$COMPOSE_FILE" ] || { err_msg "Missing compose file: $COMPOSE_FILE"; exit 1; }
+
+  if check_container; then
+    log_msg "Already running, skip."
+    return 0
+  fi
+
+  # 运行数据目录（配置、用户、日志、转换临时文件）。这里建的是 ${TRIM_PKGVAR} 下的
+  # 应用私有目录，归我们自己管，不是平台托管目录，建它没有副作用。
+  mkdir -p "${TRIM_PKGVAR}/config" 2>/dev/null || true
+
+  # 书库与自动入库目录由 fnOS 的 data-share 创建并授权，这里【绝不 mkdir】：
+  # 自行创建同名目录会在安装目录下造出空壳，把真实共享目录遮住，
+  # 结果就是「投书没反应」。找不到只记日志，让它退化到兜底路径。
+  KWINK_BOOKS_HOST_DIR="$(resolve_data_share_dir books)"
+  KWINK_INGEST_HOST_DIR="$(resolve_data_share_dir ingest)"
+  export KWINK_BOOKS_HOST_DIR KWINK_INGEST_HOST_DIR
+
+  if [ ! -d "$KWINK_BOOKS_HOST_DIR" ]; then
+    log_msg "WARN: 书库共享目录不存在: $KWINK_BOOKS_HOST_DIR"
+  else
+    log_msg "书库目录: $KWINK_BOOKS_HOST_DIR"
+  fi
+  if [ ! -d "$KWINK_INGEST_HOST_DIR" ]; then
+    log_msg "WARN: 自动入库共享目录不存在: $KWINK_INGEST_HOST_DIR"
+  else
+    log_msg "自动入库目录: $KWINK_INGEST_HOST_DIR"
+  fi
+
+  if ! compose up -d --remove-orphans >> "$LOG_FILE" 2>&1; then
+    err_msg "docker compose up 失败，详见 $LOG_FILE"
+    return 1
+  fi
+
+  # 等容器进入 running（最多 60s）
+  local count=0
+  while [ "$count" -lt 30 ]; do
+    check_container && { log_msg "Started."; return 0; }
+    sleep 2; count=$((count + 1))
+  done
+
+  err_msg "容器 60s 内未进入运行状态，详见 $LOG_FILE"
+  return 1
+}
+
+stop_app() {
+  log_msg "Stopping kwinklibrary..."
+  [ -f "$COMPOSE_FILE" ] || return 0
+
+  if ! check_container; then
+    compose down --remove-orphans >> "$LOG_FILE" 2>&1 || true
+    return 0
+  fi
+
+  if ! compose down --remove-orphans >> "$LOG_FILE" 2>&1; then
+    err_msg "docker compose down 失败"
+    return 1
+  fi
+
+  log_msg "Stopped."
+  return 0
+}
+
+status_app() {
+  # 0=运行中 3=未运行（fnOS 应用中心按这两个退出码判定状态）
+  if check_container; then
+    return 0
+  fi
+  return 3
+}
+
+case "$1" in
+  start)   start_app ;;
+  stop)    stop_app ;;
+  status)
+    # 0=运行中 3=未运行（fnOS 应用中心按这两个退出码判定；3 必须显式返回）
+    if check_container; then
+      exit 0
+    else
+      exit 3
+    fi
+    ;;
+  restart) stop_app; start_app ;;
+  log)     tail -n 200 "$LOG_FILE" ;;
+  *)
+    err_msg "Unknown command: $1"
+    exit 1
+    ;;
+esac

@@ -1,0 +1,482 @@
+diff --git a/cps/helper.py b/cps/helper.py
+index 8e6c743..19d23c8 100644
+--- a/cps/helper.py
++++ b/cps/helper.py
+@@ -31,7 +31,8 @@ from sqlalchemy.exc import InvalidRequestError, OperationalError
+ from werkzeug.datastructures import Headers
+ from werkzeug.security import generate_password_hash
+ from markupsafe import escape
+-from urllib.parse import quote
++# Modified by KwinkLibrary on 2026-12-20: 新增 urlparse，用于判定豆瓣图片域（封面代理 / 补 Referer）
++from urllib.parse import quote, urlparse
+ 
+ try:
+     from . import cw_advocate
+@@ -1038,6 +1039,38 @@ def get_series_thumbnail(series_id, resolution):
+         .first())
+ 
+ 
++# Modified by KwinkLibrary on 2026-12-20: 豆瓣图片 CDN 有防盗链 —— 实测同一张图
++# 不带 Referer 返回 418、带 Referer: https://book.douban.com/ 返回 200。
++# 浏览器渲染 <img> 无法为该请求设置自定义头，所以只能在服务端代拉时补上来源头。
++DOUBAN_REFERER = "https://book.douban.com/"
++DOUBAN_IMAGE_HOST_SUFFIX = "doubanio.com"
++
++
++def is_douban_image_url(url):
++    """判断 URL 是否为豆瓣图片 CDN 地址（只认 http/https 且主机名以 doubanio.com 结尾）。
++
++    仅做「是不是豆瓣图片域」的判定，不承担 SSRF 防护；需要对外暴露的入口
++    （如封面代理路由）还须自行限制响应体积、内容类型与超时。
++    """
++    if not isinstance(url, str) or not url:
++        return False
++    try:
++        parsed = urlparse(url)
++    except ValueError:
++        return False
++    if parsed.scheme not in ("http", "https"):
++        return False
++    host = (parsed.hostname or "").lower()
++    if not host:
++        return False
++    return host == DOUBAN_IMAGE_HOST_SUFFIX or host.endswith("." + DOUBAN_IMAGE_HOST_SUFFIX)
++
++
++def douban_cover_request_headers():
++    """拉取豆瓣图片时要补的请求头；非豆瓣来源返回 None（保持上游原行为）。"""
++    return {"Referer": DOUBAN_REFERER}
++
++
+ # saves book cover from url
+ def _get_cover_download_limit():
+     default_mb = 15
+@@ -1061,11 +1094,16 @@ def save_cover_from_url(url, book_path):
+     max_cover_bytes, max_cover_mb = _get_cover_download_limit()
+     img = None
+     download_start = time.monotonic()
++    # Modified by KwinkLibrary on 2026-12-20: 豆瓣图片必须带 Referer 才不是 418（实测），
++    # 其它来源保持原样不补头，避免影响非豆瓣 provider 的行为。
++    request_headers = douban_cover_request_headers() if is_douban_image_url(url) else None
+     try:
+         if cli_param.allow_localhost:
+-            img = requests.get(url, timeout=(10, 30), allow_redirects=False, stream=True)  # ToDo: Error Handling
++            img = requests.get(url, timeout=(10, 30), allow_redirects=False, stream=True,
++                               headers=request_headers)  # ToDo: Error Handling
+         elif use_advocate:
+-            img = cw_advocate.get(url, timeout=(10, 30), allow_redirects=False, stream=True)      # ToDo: Error Handling
++            img = cw_advocate.get(url, timeout=(10, 30), allow_redirects=False, stream=True,
++                                  headers=request_headers)      # ToDo: Error Handling
+         else:
+             log.error("python module advocate is not installed but is needed")
+             return False, _("Python module 'advocate' is not installed but is needed for cover uploads")
+diff --git a/cps/metadata_provider/douban.py b/cps/metadata_provider/douban.py
+index 9a638eb..c410035 100644
+--- a/cps/metadata_provider/douban.py
++++ b/cps/metadata_provider/douban.py
+@@ -33,10 +33,18 @@ class Douban(Metadata):
+     __id__ = "douban"
+     DESCRIPTION = "豆瓣"
+     META_URL = "https://book.douban.com/"
+-    SEARCH_JSON_URL = "https://www.douban.com/j/search"
+-    SEARCH_URL = "https://www.douban.com/search"
++    # Modified by KwinkLibrary on 2026-12-20: 检索改走 subject_suggest 建议接口，不再解析 HTML 搜索页。
++    # 实测（v4.0.8 基线镜像内 curl）：subject_suggest 只对「单个词」有结果，带空格的多词查询返回 []；
++    # 返回体是 JSON 数组，条目 type=="b" 才是图书（"a" 是作者页），字段为 url/pic/title/year/author_name/id/type。
++    SUGGEST_URL = "https://book.douban.com/j/subject_suggest"
++    ISBN_URL = "https://book.douban.com/isbn/{isbn}/"
++    # 实测带的 Referer；缺它时豆瓣图片 CDN 返回 418（同一张图带头 200）。
++    REFERER = "https://book.douban.com/"
+ 
+     ID_PATTERN = re.compile(r"sid: (?P<id>\d+),")
++    SUBJECT_URL_PATTERN = re.compile(r"/subject/(\d+)")
++    # 纯 ISBN：10 位（末位可为 X）或 13 位；允许连字符与空格，规范化时去掉。
++    ISBN_PATTERN = re.compile(r"^(?:\d{9}[\dX]|\d{13})$")
+     AUTHORS_PATTERN = re.compile(r"作者|译者")
+     PUBLISHER_PATTERN = re.compile(r"出版社")
+     SUBTITLE_PATTERN = re.compile(r"副标题")
+@@ -56,6 +64,8 @@ class Douban(Metadata):
+     session.headers = {
+         'user-agent':
+         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/98.0.4758.102 Safari/537.36 Edg/98.0.1108.56',
++        # Modified by KwinkLibrary on 2026-12-20: 豆瓣部分页面/接口校验来源，统一带 Referer。
++        'referer': REFERER,
+     }
+ 
+     def search(self,
+@@ -63,78 +73,137 @@ class Douban(Metadata):
+                generic_cover: str = "",
+                locale: str = "en") -> List[MetaRecord]:
+         val = []
+-        if self.active:
+-            log.debug(f"start searching {query} on douban")
+-            if title_tokens := list(
+-                    self.get_title_tokens(query, strip_joiners=False)):
+-                query = "+".join(title_tokens)
++        if not self.active:
++            return val
+ 
+-            book_id_list = self._get_book_id_list_from_html(query)
++        query = (query or "").strip()
++        if not query:
++            self._log_failure("查询词为空，未发起检索")
++            return val
+ 
+-            if not book_id_list:
+-                log.debug("No search results in Douban")
+-                return []
++        log.debug(f"start searching {query} on douban")
++        book_id_list = self._get_book_id_list(query)
+ 
+-            with futures.ThreadPoolExecutor(
+-                    max_workers=5, thread_name_prefix='douban') as executor:
+-
+-                fut = [
+-                    executor.submit(self._parse_single_book, book_id,
+-                                    generic_cover) for book_id in book_id_list
+-                ]
++        if not book_id_list:
++            # 到这里说明「按 ISBN 直查」与「按关键词建议检索」都没有拿到结果，
++            # 具体是网络错误 / 上游非 2xx / 无结果 / 解析失败，已由 _get_book_id_list 分类记进日志。
++            log.debug("No search results in Douban")
++            return []
+ 
+-                val = [
+-                    future.result() for future in futures.as_completed(fut)
+-                    if future.result()
+-                ]
++        with futures.ThreadPoolExecutor(
++                max_workers=5, thread_name_prefix='douban') as executor:
+ 
+-        return val
++            fut = [
++                executor.submit(self._parse_single_book, book_id,
++                                generic_cover) for book_id in book_id_list
++            ]
+ 
+-    def _get_book_id_list_from_html(self, query: str) -> List[str]:
+-        try:
+-            r = self.session.get(self.SEARCH_URL,
+-                                 params={
+-                                     "cat": 1001,
+-                                     "q": query
+-                                 },
+-                                 timeout=15)
+-            r.raise_for_status()
++            val = [
++                future.result() for future in futures.as_completed(fut)
++                if future.result()
++            ]
+ 
+-        except Exception as e:
+-            log.warning(e)
+-            return []
++        return val
+ 
+-        html = etree.HTML(r.content.decode("utf8"))
+-        result_list = html.xpath(self.COVER_XPATH)
++    def _log_failure(self, reason: str) -> None:
++        """把失败原因打成明确一行。
+ 
+-        return [
+-            self.ID_PATTERN.search(item.get("onclick")).group("id")
+-            for item in result_list[:10]
+-            if self.ID_PATTERN.search(item.get("onclick"))
+-        ]
++        Modified by KwinkLibrary on 2026-12-20：上游把所有抓取异常 log.warning 后 return []，
++        用户只看到「没找到」，分不清是豆瓣没有这本书还是抓取失败。这里统一带 [douban] 前缀，
++        并按「网络错误 / 上游非 2xx / 返回体解析失败 / 无结果」分类，便于日志里直接定位。
++        """
++        log.warning(f"[douban] {reason}")
+ 
+-    def _get_book_id_list_from_json(self, query: str) -> List[str]:
++    @staticmethod
++    def _normalize_isbn(query: str) -> Optional[str]:
++        """规范化后是纯 ISBN 就返回它，否则返回 None（判断放服务端，不信任前端字段）。"""
++        candidate = re.sub(r"[\s\-‐-―]", "", query or "").upper()
++        if Douban.ISBN_PATTERN.match(candidate):
++            return candidate
++        return None
++
++    def _get_book_id_list(self, query: str) -> List[str]:
++        """按第 3 节降级顺序取书目 id 列表：① 纯 ISBN 直查 → ② 关键词建议检索。"""
++        isbn = self._normalize_isbn(query)
++        if isbn:
++            ids = self._get_book_id_list_from_isbn(isbn)
++            if ids:
++                return ids
++            # ISBN 直查失败仍继续走关键词检索：豆瓣没有该 ISBN 时，用户往往也能用书名找到。
++        ids = self._get_book_id_list_from_suggest(query)
++        if ids:
++            return ids
++        self._log_failure(f"无结果（已尝试 ISBN 直查与 subject_suggest）：{query}")
++        return []
++
++    def _get_book_id_list_from_isbn(self, isbn: str) -> List[str]:
++        """① 纯 ISBN 走 /isbn/<isbn>/ 直查（会 302 到书目页）。"""
++        url = self.ISBN_URL.format(isbn=isbn)
+         try:
+-            r = self.session.get(self.SEARCH_JSON_URL,
+-                                 params={
+-                                     "cat": 1001,
+-                                     "q": query
+-                                 },
+-                                 timeout=15)
++            r = self.session.get(url, timeout=15, allow_redirects=True)
+             r.raise_for_status()
+-
++        except requests.exceptions.HTTPError as e:
++            status = getattr(getattr(e, "response", None), "status_code", "?")
++            self._log_failure(f"ISBN 直查返回非 2xx：status={status} url={url}")
++            return []
+         except Exception as e:
+-            log.warning(e)
++            self._log_failure(f"ISBN 直查网络错误：url={url} err={e}")
+             return []
+ 
+-        results = r.json()
+-        if results["total"] == 0:
++        match = self.SUBJECT_URL_PATTERN.search(r.url or "")
++        if not match:
++            self._log_failure(f"ISBN 直查未落到书目页：isbn={isbn} final_url={r.url}")
+             return []
++        return [match.group(1)]
+ 
+-        return [
+-            self.ID_PATTERN.search(item).group("id")
+-            for item in results["items"][:10] if self.ID_PATTERN.search(item)
+-        ]
++    def _get_book_id_list_from_suggest(self, query: str) -> List[str]:
++        """② 关键词走 subject_suggest 建议接口（JSON），不再解析 HTML 搜索页。
++
++        实测多词查询（如「活着 余华」）在该接口上恒返回空数组，所以先试整串，
++        再退到第一个词；两次都空才算无结果。
++        """
++        candidates = [query]
++        tokens = query.split()
++        if len(tokens) > 1:
++            candidates.append(tokens[0])
++
++        for candidate in candidates:
++            try:
++                r = self.session.get(self.SUGGEST_URL,
++                                     params={"q": candidate},
++                                     timeout=15)
++                r.raise_for_status()
++            except requests.exceptions.HTTPError as e:
++                status = getattr(getattr(e, "response", None), "status_code", "?")
++                self._log_failure(f"subject_suggest 返回非 2xx：status={status} q={candidate}")
++                continue
++            except Exception as e:
++                self._log_failure(f"subject_suggest 网络错误：q={candidate} err={e}")
++                continue
++
++            try:
++                payload = r.json()
++            except ValueError as e:
++                self._log_failure(f"subject_suggest 返回体不是 JSON：q={candidate} err={e}")
++                continue
++
++            if not isinstance(payload, list):
++                self._log_failure(f"subject_suggest 返回体结构异常（期望数组）：q={candidate}")
++                continue
++
++            book_ids = [
++                str(item["id"]) for item in payload
++                if isinstance(item, dict)
++                and item.get("type") == "b"          # "b"=图书，"a"=作者页，必须过滤
++                and str(item.get("id", "")).isdigit()
++            ][:10]
++
++            if book_ids:
++                return book_ids
++
++            log.debug("subject_suggest 无结果：q=%s", candidate)
++
++        return []
+ 
+     def _parse_single_book(self,
+                            id: str,
+@@ -145,8 +214,12 @@ class Douban(Metadata):
+         try:
+             r = self.session.get(url, timeout=15)
+             r.raise_for_status()
++        except requests.exceptions.HTTPError as e:
++            status = getattr(getattr(e, "response", None), "status_code", "?")
++            self._log_failure(f"书目页返回非 2xx：status={status} url={url}")
++            return None
+         except Exception as e:
+-            log.warning(e)
++            self._log_failure(f"书目页网络错误：url={url} err={e}")
+             return None
+ 
+         match = MetaRecord(
+@@ -166,6 +239,7 @@ class Douban(Metadata):
+ 
+         title_nodes = html.xpath(self.TITTLE_XPATH)
+         if not title_nodes or not title_nodes[0].text:
++            self._log_failure(f"书目页解析失败（未取到书名）：url={url}")
+             return None
+         match.title = title_nodes[0].text
+         cover_nodes = html.xpath(self.COVER_XPATH)
+diff --git a/cps/search_metadata.py b/cps/search_metadata.py
+index dcb8fb6..1bbc49c 100644
+--- a/cps/search_metadata.py
++++ b/cps/search_metadata.py
+@@ -12,6 +12,7 @@ import json
+ import os
+ import sys
+ 
++import requests
+ from flask import Blueprint, request, url_for, make_response, jsonify, copy_current_request_context
+ from .cw_login import current_user
+ from flask_babel import get_locale
+@@ -20,6 +21,8 @@ from sqlalchemy.orm.attributes import flag_modified
+ 
+ from cps.services.Metadata import Metadata
+ from . import constants, logger, ub, web_server
++# Modified by KwinkLibrary on 2026-12-20: 封面代理路由复用「是否豆瓣图片域」的判定与 Referer 常量。
++from . import helper
+ from .usermanagement import user_login_required
+ 
+ 
+@@ -150,6 +153,79 @@ def metadata_change_active_provider(prov_name):
+     return ""
+ 
+ 
++# Modified by KwinkLibrary on 2026-12-20: 豆瓣封面代理路由。
++# 浏览器渲染 <img> 时无法为请求设置 Referer（它是禁止修改的头），直连豆瓣图片 CDN 会拿到 418；
++# 实测同一张图由服务端带 Referer: https://book.douban.com/ 拉取返回 200，所以只能服务端代拉。
++# 安全边界（防 SSRF 与被当成任意下载器）：只允许豆瓣图片域、不改协议、限制体积与超时、
++# 只回图片类型、跟随重定向后仍要复验落地主机名。
++COVER_PROXY_URL_PARAM = "u"
++COVER_PROXY_TIMEOUT = (5, 20)
++COVER_PROXY_MAX_BYTES = 8 * 1024 * 1024
++COVER_PROXY_ALLOWED_CONTENT_TYPES = ("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif")
++
++
++@meta.route("/metadata/douban/cover", methods=["GET"])
++@user_login_required
++def douban_cover_proxy():
++    raw_url = (request.args.get(COVER_PROXY_URL_PARAM) or "").strip()
++    if not raw_url:
++        return make_response("missing '%s' parameter" % COVER_PROXY_URL_PARAM, 400)
++    if not helper.is_douban_image_url(raw_url):
++        return make_response("target host not allowed", 400)
++
++    try:
++        upstream = requests.get(raw_url,
++                                timeout=COVER_PROXY_TIMEOUT,
++                                stream=True,
++                                allow_redirects=True,
++                                headers={"Referer": helper.DOUBAN_REFERER})
++        # 重定向后落地主机仍必须是豆瓣图片域（防 302 到内网 / 任意站点）
++        if not helper.is_douban_image_url(upstream.url):
++            upstream.close()
++            return make_response("redirect target not allowed", 400)
++        upstream.raise_for_status()
++
++        content_type = (upstream.headers.get("Content-Type") or "").split(";")[0].strip().lower()
++        if content_type not in COVER_PROXY_ALLOWED_CONTENT_TYPES:
++            upstream.close()
++            return make_response("unsupported content type", 400)
++
++        declared = upstream.headers.get("Content-Length")
++        if declared and declared.isdigit() and int(declared) > COVER_PROXY_MAX_BYTES:
++            upstream.close()
++            return make_response("cover too large", 413)
++
++        payload = bytearray()
++        for chunk in upstream.iter_content(chunk_size=8192):
++            if not chunk:
++                continue
++            payload.extend(chunk)
++            if len(payload) > COVER_PROXY_MAX_BYTES:
++                upstream.close()
++                return make_response("cover too large", 413)
++    except requests.exceptions.Timeout:
++        log.warning("[douban] 封面代理超时：%s", raw_url)
++        return make_response("upstream timeout", 504)
++    except requests.exceptions.HTTPError as exc:
++        status = getattr(getattr(exc, "response", None), "status_code", "?")
++        log.warning("[douban] 封面代理上游非 2xx：status=%s url=%s", status, raw_url)
++        return make_response("upstream error", 502)
++    except Exception as exc:
++        log.warning("[douban] 封面代理失败：url=%s err=%s", raw_url, exc)
++        return make_response("upstream error", 502)
++    finally:
++        try:
++            upstream.close()
++        except Exception:
++            pass
++
++    resp = make_response(bytes(payload))
++    resp.headers["Content-Type"] = content_type
++    resp.headers["Cache-Control"] = "private, max-age=86400"
++    resp.headers["X-Content-Type-Options"] = "nosniff"
++    return resp
++
++
+ @meta.route("/metadata/search", methods=["POST"])
+ @user_login_required
+ def metadata_search():
+diff --git a/cps/static/js/get_meta.js b/cps/static/js/get_meta.js
+index 9653337..6981681 100644
+--- a/cps/static/js/get_meta.js
++++ b/cps/static/js/get_meta.js
+@@ -38,6 +38,22 @@ $(function () {
+     }
+   }
+ 
++  // Modified by KwinkLibrary on 2026-12-20: 豆瓣结果封面改走服务端代理显示。
++  // 浏览器渲染 <img> 无法设置 Referer（禁止修改的头），直连豆瓣 CDN 会 418；
++  // 只在「来源是豆瓣 + 目标是豆瓣图片域」时改写，其它 provider 的封面保持原样。
++  // 注意：只改展示用的地址；写回 #cover_url 的仍是豆瓣原始地址，服务端保存封面时会自己补 Referer。
++  function coverDisplaySrc(book) {
++    var url = (book && book.cover) || "";
++    var isDoubanSource = book && book.source && book.source.id === "douban";
++    if (!url || !isDoubanSource) {
++      return url;
++    }
++    if (!/^https?:\/\/([^/]+\.)?doubanio\.com\//i.test(url)) {
++      return url;
++    }
++    return getPath() + "/metadata/douban/cover?u=" + encodeURIComponent(url);
++  }
++
+   function getMetaSelections() {
+     if (metaSelectionCache !== null) {
+       return metaSelectionCache;
+@@ -137,7 +153,8 @@ $(function () {
+     }
+ 
+     if (updateItems.cover && book.cover && $("#cover_url").length) {
+-      $(".cover img").attr("src", book.cover);
++      // Modified by KwinkLibrary on 2026-12-20: 预览用代理地址，提交用豆瓣原始地址（服务端保存时补 Referer）
++      $(".cover img").attr("src", book.display_cover || book.cover);
+       $("#cover_url").val(book.cover);
+     }
+     if (updateItems.pubDate) {
+@@ -249,6 +266,8 @@ $(function () {
+           if (data.length) {
+             $("#meta-info").html('<ul id="book-list" class="media-list"></ul>');
+             data.forEach(function (book, idx) {
++              // Modified by KwinkLibrary on 2026-12-20: 预先算出展示用封面地址（豆瓣走服务端代理）
++              book.display_cover = coverDisplaySrc(book);
+               var $book = $(templates.bookResult({ book: book, index: idx }));
+               $book.find("button").on("click", function () {
+                 populateForm(book, idx);
+diff --git a/cps/templates/book_edit.html b/cps/templates/book_edit.html
+index f750966..ea7039e 100644
+--- a/cps/templates/book_edit.html
++++ b/cps/templates/book_edit.html
+@@ -303,7 +303,8 @@
+       <div class="media-image-wrapper">
+         <img
+           onload="coverDimensions(this)"
+-          src="<%= book.cover || "{{ url_for('static', filename='img/academicpaper.svg') }}" %>"
++          {# Modified by KwinkLibrary on 2026-12-20: 搜索结果封面优先用服务端代理地址（豆瓣直连会 418） #}
++          src="<%= book.display_cover || book.cover || "{{ url_for('static', filename='img/academicpaper.svg') }}" %>"
+           alt="Cover"
+         >
+         <div class="image-dimensions"></div>

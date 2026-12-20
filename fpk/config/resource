@@ -1,0 +1,16 @@
+{
+  "docker-project": {
+    "projects": [
+      {
+        "name": "kwinklibrary",
+        "path": "docker"
+      }
+    ]
+  },
+  "data-share": {
+    "shares": [
+      { "name": "kwinklibrary/books" },
+      { "name": "kwinklibrary/ingest" }
+    ]
+  }
+}

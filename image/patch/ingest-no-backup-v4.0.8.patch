@@ -1,0 +1,80 @@
+diff --git a/scripts/cwa_schema.sql b/scripts/cwa_schema.sql
+index 3e66558..b3d5953 100644
+--- a/scripts/cwa_schema.sql
++++ b/scripts/cwa_schema.sql
+@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS epub_fixes(
+ );
+ CREATE TABLE IF NOT EXISTS cwa_settings(
+     default_settings SMALLINT DEFAULT 1 NOT NULL,
+-    auto_backup_imports SMALLINT DEFAULT 1 NOT NULL,
++    auto_backup_imports SMALLINT DEFAULT 0 NOT NULL,
+     auto_backup_conversions SMALLINT DEFAULT 1 NOT NULL,
+     auto_zip_backups SMALLINT DEFAULT 1 NOT NULL,
+     cwa_update_notifications SMALLINT DEFAULT 1 NOT NULL,
+diff --git a/scripts/ingest_processor.py b/scripts/ingest_processor.py
+index 19c0f3a..5594fd3 100644
+--- a/scripts/ingest_processor.py
++++ b/scripts/ingest_processor.py
+@@ -584,6 +584,9 @@ class NewBookProcessor:
+         # Track the last added Calibre book id(s) from calibredb output
+         self.last_added_book_id: int | None = None
+         self.last_added_book_ids: list[int] = []
++        # Modified by KwinkLibrary on 2026-12-20: 记录「本次文件是否已确认写进 Calibre 数据库」。
++        # 只有它为 True 才允许删除 ingest 里的源文件 —— 绝不能先删后入库。
++        self.import_confirmed = False
+         self._title_sort_regex = self._get_title_sort_regex()
+ 
+     @staticmethod
+@@ -708,6 +711,12 @@ class NewBookProcessor:
+             return False
+ 
+     def backup(self, input_file, backup_type):
++        # Modified by KwinkLibrary on 2026-12-20: 本项目决定不留源文件备份
++        # （cwa_schema.sql 里 auto_backup_imports 默认已改为 0）。
++        # 入库成功的件直接从 ingest 删除、失败件保留在 ingest 里供用户取回，
++        # 因此 imported / failed 两类副本在默认关闭时不再写盘。
++        if backup_type in ("imported", "failed") and not self.cwa_settings.get("auto_backup_imports"):
++            return
+         output_path = None
+         try:
+             output_path = backup_destinations.get(backup_type)
+@@ -961,6 +970,11 @@ class NewBookProcessor:
+                     self._fallback_last_added_book_id()
+             print(f"[ingest-processor] Added {staged_path.stem} to Calibre database", flush=True)
+ 
++            # Modified by KwinkLibrary on 2026-12-20: 这一行只有 calibredb add 成功退出
++            # （subprocess 用 check=True）才会执行到，即书已写进 Calibre 数据库。
++            # 在这里置位，后续 finally 里的删除动作以它为唯一前提 —— 保证「先确认入库，再删源文件」。
++            self.import_confirmed = True
++
+             if self.cwa_settings['auto_backup_imports']:
+                 self.backup(str(staged_path), backup_type="imported")
+ 
+@@ -1460,7 +1474,12 @@ def main(filepath=None):
+                         print(f"[ingest-processor] WARN: Failed to handle manifest cleanup: {e}", flush=True)
+                     
+                     nbp.set_library_permissions()
+-                    nbp.delete_current_file()
++                    # Modified by KwinkLibrary on 2026-12-20: add_format 只有校验到书存在才算成功，
++                    # 失败时保留源文件（不再无条件删除）。
++                    if success:
++                        nbp.delete_current_file()
++                    else:
++                        print(f"[ingest-processor] 保留源文件（add_format 未确认成功）: {nbp.filename}", flush=True)
+                     return 0
+         except Exception as e:
+             print(f"[ingest-processor] Error processing manifest file: {e}", flush=True)
+@@ -1543,8 +1562,12 @@ def main(filepath=None):
+             try:
+                 if skip_delete:
+                     print(f"[ingest-processor] Skipping delete for ignored/temporary file: {nbp.filename}", flush=True)
+-                else:
++                elif nbp.import_confirmed:
++                    # Modified by KwinkLibrary on 2026-12-20: 仅在「书已确认写进 Calibre 数据库」后
++                    # 才删除 ingest 里的源文件。入库失败/未确认时保留原文件，避免用户的书被吞掉。
+                     nbp.delete_current_file()
++                else:
++                    print(f"[ingest-processor] 保留源文件（未确认入库成功，不删除）: {nbp.filename}", flush=True)
+             except Exception as e:
+                 print(f"[ingest-processor] Error deleting current file during cleanup: {e}", flush=True)
+ 

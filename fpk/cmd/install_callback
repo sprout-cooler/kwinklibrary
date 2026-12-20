@@ -1,0 +1,22 @@
+#!/bin/bash
+# install_callback —— 应用文件安装完成后执行：准备运行数据目录。
+# 幂等：重复执行（重装/修复）不报错。
+
+VAR_DIR="${TRIM_PKGVAR}"
+mkdir -p "$VAR_DIR" "$VAR_DIR/config" 2>/dev/null || true
+
+# ⚠️ 绝不要在这里 mkdir 书库 / 自动入库目录！
+#    data-share 声明的共享目录由 fnOS 创建并授权，真实位置是
+#      /vol<N>/@appshare/kwinklibrary/<books|ingest>
+#    自行 mkdir 会在【安装目录】下造出同名空壳，把真实共享目录遮住，
+#    结果就是「往 ingest 投书毫无反应」，而容器状态一切正常，极难定位。
+#    真实路径解析与挂载由 cmd/main 的 resolve_data_share_dir() 负责。
+
+# 记录 data-share 是否就绪，便于排障时一眼看出问题
+if [ -n "${TRIM_DATA_SHARE_PATHS:-}" ]; then
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - data-share paths: ${TRIM_DATA_SHARE_PATHS}" >> "${VAR_DIR}/app.log"
+else
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - WARN: TRIM_DATA_SHARE_PATHS 为空，共享目录可能未创建" >> "${VAR_DIR}/app.log"
+fi
+
+exit 0

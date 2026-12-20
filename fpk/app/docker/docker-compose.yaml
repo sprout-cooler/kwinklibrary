@@ -1,0 +1,46 @@
+# docker-compose.yaml —— kwinklibrary 电子书库（飞牛 fnOS Docker 化 fpk，独立端口直连形态）
+#
+# config/resource 声明：
+#   docker-project → { "name": "kwinklibrary", "path": "docker" }
+#   data-share     → kwinklibrary/books（书库）、kwinklibrary/ingest（自动入库）
+#
+# 容器内路径全部来自基线镜像实测（CWA v4.0.8，读 dirs.json + docker inspect 确认）：
+#   /config           配置与运行数据（含 app.db、cwa.db、processed_books 备份）
+#   /calibre-library  书库（含 calibre 的 metadata.db）—— 注意是 /calibre-library，不是 /books
+#   /cwa-book-ingest  自动入库监听目录（inotifywait 监听）
+#   EXPOSE 8083       Web 端口（可用 CWA_PORT_OVERRIDE 覆盖，本项目不改）
+#
+# ⚠️ 数据目录挂载源【不是】${TRIM_APPDEST}/share。
+#    真机实测（项目群 kwinkstock，192.168.31.204）：data-share 的真实宿主路径是
+#      /vol<N>/@appshare/<appname>/<name>
+#    而 ${TRIM_APPDEST}/share 指向 /vol<N>/@appcenter/<appname>/share —— 安装目录里的空壳。
+#    挂错的表现：容器 healthy、页面能打开、接口全 200，但往 ingest 投书毫无反应。
+#    真实路径由 cmd/main 的 resolve_data_share_dir() 按目录名解析后经
+#    KWINK_BOOKS_HOST_DIR / KWINK_INGEST_HOST_DIR 传入下面 volumes。
+#
+# ⚠️ container_name 必须与 cmd/main 的 CONTAINER_NAME 完全一致（status 检查用）。
+# ⚠️ 镜像 tag 必须与 manifest.version 一致：构建脚本会回填，不要手改成 latest，
+#    否则 fnOS 升级时 Docker 会复用上一版镜像缓存，表现为「装了新版还是旧行为」。
+
+services:
+  calibre-web:
+    image: kwink/kwinklibrary:0.1.1
+    container_name: kwinklibrary
+    restart: unless-stopped
+    ports:
+      # 宿主机端口 = manifest.service_port（默认 39233）；容器内固定 8083
+      - "${TRIM_SERVICE_PORT:-39233}:8083"
+    environment:
+      # 运行身份：基线用 LinuxServer 的 abc 用户，PUID/PGID 决定其 uid/gid。
+      # 实测：PUID=1000 时容器内 id abc = uid=1000(abc) gid=1000(abc)。
+      # 必须与 data-share 共享目录的属主一致，否则表现为「能放进去但转换报权限错误」。
+      - PUID=${TRIM_UID:-1000}
+      - PGID=${TRIM_GID:-1000}
+      - TZ=${TZ:-Asia/Shanghai}
+      # 入库监听目录保持基线默认（inotify）。若投书不触发（例如共享目录实为网络挂载，
+      # inotify 事件传不到容器内），可改成轮询模式排障：CWA_WATCH_MODE=poll
+      # - CWA_WATCH_MODE=poll
+    volumes:
+      - ${TRIM_PKGVAR}/config:/config
+      - ${KWINK_BOOKS_HOST_DIR:-/vol2/@appshare/kwinklibrary/books}:/calibre-library
+      - ${KWINK_INGEST_HOST_DIR:-/vol2/@appshare/kwinklibrary/ingest}:/cwa-book-ingest

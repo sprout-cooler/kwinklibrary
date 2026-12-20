@@ -1,0 +1,13 @@
+{
+  ".url": {
+    "kwinklibrary.main": {
+      "title": "电子书库",
+      "icon": "ICON.PNG",
+      "type": "iframe",
+      "protocol": "http",
+      "port": "39233",
+      "url": "/",
+      "allUsers": true
+    }
+  }
+}

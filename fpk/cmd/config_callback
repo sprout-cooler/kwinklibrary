@@ -1,0 +1,8 @@
+#!/bin/bash
+# config_callback —— 配置变更后执行。
+# 配置没有变化时不做任何事；若将来加入可配置项，需要在这里重启容器让新值生效。
+# 当前实现：只在日志里留一条记录，便于确认平台确实调过这个钩子。
+LOG_FILE="${TRIM_PKGVAR}/app.log"
+mkdir -p "${TRIM_PKGVAR}" 2>/dev/null || true
+echo "$(date '+%Y-%m-%d %H:%M:%S') - config_callback invoked" >> "$LOG_FILE"
+exit 0

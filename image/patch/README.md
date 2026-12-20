@@ -1,14 +1,29 @@
-# image/patch/ —— 二创补丁目录（占位）
+# image/patch/ —— 二创补丁目录
 
-**当前为空。** 补丁内容、逐文件改动与降级顺序见 [`docs/豆瓣补丁设计.md`](../../docs/豆瓣补丁设计.md)。
+补丁只对**锁定的 CWA tag** 生成，文件名带基线版本；`image/Dockerfile` 用 `patch -p1` 应用到
+`/app/calibre-web-automated`，先 `--dry-run` 再真打，失败即中止构建。
+
+| 文件 | 主题 | 改动文件 |
+|---|---|---|
+| `douban-v4.0.8.patch` | 豆瓣检索与封面 | `cps/helper.py`、`cps/metadata_provider/douban.py`、`cps/search_metadata.py`、`cps/static/js/get_meta.js`、`cps/templates/book_edit.html` |
+| `ingest-no-backup-v4.0.8.patch` | 入库策略（删源文件 + 不留备份） | `scripts/ingest_processor.py`、`scripts/cwa_schema.sql` |
+
+豆瓣补丁的逐文件改动、降级顺序与实测结论见 [`docs/豆瓣补丁设计.md`](../../docs/豆瓣补丁设计.md)。
 
 ## 约定
 
-1. **一补丁一主题**：豆瓣 provider 补丁（封面 Referer + 代理路由 + 检索接口 + ISBN 直查）作为一个主题；
-   与上游版本无关的其它二创改动另开补丁，不混在同一个文件里，便于上游合并后单独摘除。
-2. **补丁只对锁定的 CWA tag 生成**：文件名带基线版本，如 `douban-cover-<CWA_REF>.patch`，
-   让「这个补丁是给哪一版写的」在文件名上就能看出来。
-3. **构建时先校验再应用**：`git apply --check` 失败即中止构建，**不允许 `|| true` 静默跳过** ——
-   静默跳过会得到一个「看着能用、其实补丁没打」的镜像。
-4. **补丁里保留修改声明**：GPL 要求修改过的文件带「修改说明 + 日期」，补丁新增的注释块即为该声明，
-   见 `docs/合规与许可.md`。
+1. **一补丁一主题**：豆瓣那套改动是一个主题；入库策略是另一个主题。
+   不混在同一个文件里，便于上游合并后单独摘除。
+2. **只对锁定 tag 生成**：文件名带 `<CWA_REF>`，让「这个补丁是给哪一版写的」一眼可见。
+3. **不静默跳过**：Dockerfile 里不允许 `patch ... || true`。补丁没打上却构建成功，
+   在页面上只表现为「豆瓣还是 418」「源文件还是被先删」，排查成本极高。
+4. 上游升版时先 `patch --dry-run` 看冲突；冲突要人工处理并更新文件名里的版本号。
+
+## 重新生成补丁
+
+在临时目录放一份 `a/`（原文件）与 `b/`（改后文件），保持与上游一致的相对路径，然后：
+
+```bash
+git diff --no-index a b > out.patch
+# 路径前缀修正为 a/… b/…，并确保整份补丁是 LF（不能带 CR，否则容器内 patch 会失败）
+```

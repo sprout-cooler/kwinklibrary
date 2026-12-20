@@ -1,8 +1,58 @@
 #!/bin/bash
-# config_callback —— 配置变更后执行。
-# 配置没有变化时不做任何事；若将来加入可配置项，需要在这里重启容器让新值生效。
-# 当前实现：只在日志里留一条记录，便于确认平台确实调过这个钩子。
+# config_callback —— 配置变更后执行：
+#   1. 把配置向导里填的目录覆盖值落盘到 ${TRIM_PKGVAR}/paths.conf；
+#   2. 容器在运行时重启它，让新的挂载生效（不重启等于「改了没反应」）。
+#
+# 重启走 cmd/main restart，而不是在这里再写一遍解析 + compose up：
+# 目录解析只有一处实现，避免两边漂移（尤其不能在这里漏掉 KWINK_*_HOST_DIR 的导出，
+# 否则 compose 会退化到相对路径默认值，挂到安装目录下 —— 就是「投书没反应」那个坑）。
+
 LOG_FILE="${TRIM_PKGVAR}/app.log"
+PATHS_CONF="${TRIM_PKGVAR}/paths.conf"
+CONTAINER_NAME="kwinklibrary"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "${TRIM_PKGVAR}" 2>/dev/null || true
-echo "$(date '+%Y-%m-%d %H:%M:%S') - config_callback invoked" >> "$LOG_FILE"
+
+log_msg() {
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "$LOG_FILE"
+}
+
+log_msg "config_callback invoked"
+
+read_conf() {
+  [ -f "$PATHS_CONF" ] || return 1
+  sed -n "s/^$1=//p" "$PATHS_CONF" 2>/dev/null | head -n 1 | tr -d '\r'
+}
+
+# 与 install_callback 同一套语义：变量被定义过才写，空值 = 恢复默认；未定义则不清配置。
+if [ -n "${kwink_books_dir+set}${kwink_ingest_dir+set}" ]; then
+  books="$(read_conf kwink_books_dir)"
+  ingest="$(read_conf kwink_ingest_dir)"
+  if [ -n "${kwink_books_dir+set}" ]; then
+    books="$(printf '%s' "$kwink_books_dir" | tr -d '\r\n')"
+  fi
+  if [ -n "${kwink_ingest_dir+set}" ]; then
+    ingest="$(printf '%s' "$kwink_ingest_dir" | tr -d '\r\n')"
+  fi
+  {
+    echo "# kwinklibrary 目录覆盖配置：由安装/配置向导写入。留空 = 用 data-share 默认共享目录。"
+    echo "# 由 cmd/main 在每次启动时读取；改这里不会立即生效，请走「应用设置」保存。"
+    echo "kwink_books_dir=${books}"
+    echo "kwink_ingest_dir=${ingest}"
+  } > "$PATHS_CONF" 2>/dev/null || true
+  log_msg "paths.conf 已更新: books='${books}' ingest='${ingest}'"
+fi
+
+# 只在容器真的在跑时重启；应用处于停止状态时不主动拉起（用户的停止意图优先）。
+if docker inspect -f '{{.State.Running}}' "$CONTAINER_NAME" 2>/dev/null | grep -q '^true$'; then
+  log_msg "按新配置重建容器..."
+  if /bin/bash "$SCRIPT_DIR/main" restart >> "$LOG_FILE" 2>&1; then
+    log_msg "容器已按新配置重建"
+  else
+    log_msg "ERROR: 按新配置重建容器失败，详见 $LOG_FILE"
+  fi
+else
+  log_msg "容器未运行，跳过重建（下次启动生效）"
+fi
+
 exit 0

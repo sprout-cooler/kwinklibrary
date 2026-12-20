@@ -1,0 +1,27 @@
+[
+  {
+    "stepTitle": "书库与入库目录",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "默认用两个共享目录（「文件」里：应用文件 → kwinklibrary → <b>books</b> / <b>ingest</b>），<b>两项都留空就是默认</b>，什么都不用填。<br/><br/>只有要把书库挪到别的存储位置时才填宿主绝对路径（如 /vol1/1000/我的电子书）：<br/>• 目录必须<b>已存在</b>，应用不会替你新建；<br/>• 填了之后共享目录不再挂进容器，投书要投到你填的目录；<br/>• 填错（目录不存在）不会弄坏应用：会记 WARN 并自动回退到共享目录。<br/><br/>保存后容器会自动重建以套用新挂载（几十秒），期间页面短暂打不开属正常。"
+      },
+      {
+        "type": "text",
+        "field": "kwink_books_dir",
+        "label": "书库目录（宿主绝对路径，留空 = 共享目录 kwinklibrary/books）",
+        "required": false,
+        "initValue": "",
+        "tips": "留空 = 用共享目录 kwinklibrary/books。已有书要搬家的话：先停应用 → 连同 metadata.db 整目录复制到新位置 → 再在这里填新路径 → 保存。别只搬书不搬 metadata.db，那样等于书库重建。"
+      },
+      {
+        "type": "text",
+        "field": "kwink_ingest_dir",
+        "label": "自动入库目录（宿主绝对路径，留空 = 共享目录 kwinklibrary/ingest）",
+        "required": false,
+        "initValue": "",
+        "tips": "留空 = 用共享目录 kwinklibrary/ingest。填写后往共享目录投书不再触发入库，请改投你填的目录。"
+      }
+    ]
+  }
+]

@@ -13,6 +13,8 @@ COMPOSE_DIR="${TRIM_APPDEST}/app/docker"
 COMPOSE_FILE="${COMPOSE_DIR}/docker-compose.yaml"
 # 必须与 compose 里的 container_name 完全一致
 CONTAINER_NAME="kwinklibrary"
+# 安装/配置向导里填写的目录覆盖值（由 install_callback / config_callback 落盘）
+PATHS_CONF="${TRIM_PKGVAR}/paths.conf"
 
 mkdir -p "${TRIM_PKGVAR}" 2>/dev/null
 
@@ -41,7 +43,15 @@ check_container() {
   docker inspect -f '{{.State.Running}}' "$CONTAINER_NAME" 2>/dev/null | grep -q '^true$'
 }
 
-# ── data-share 真实宿主路径解析 ───────────────────────────────────────────────
+# ── 数据目录解析（三级，每级都有兜底：什么都不填也能用） ──────────────────────
+#
+# 每个目录（books / ingest）按顺序解析：
+#   0. 安装/配置向导里填的宿主路径（paths.conf 的 kwink_books_dir / kwink_ingest_dir）
+#      —— 必须已存在且是目录；填了但不存在只记 WARN 并继续往下走，绝不因填错装坏
+#   1. TRIM_DATA_SHARE_PATHS 里 basename 与共享名一致的项（fnOS 注入，`:` 分隔）
+#   2. /vol*/@appshare/kwinklibrary/<name> 通配兜底（卷号不同也能命中）
+#   3. 以上都没有 → 自建 ${TRIM_PKGVAR}/<name>（应用私有数据目录，归我们管，
+#      不属于平台托管目录，建它没有副作用）—— 这是「一到三级都没命中」时的可用默认值
 #
 # ⚠️ 这里有一个极易踩、且症状极具欺骗性的坑（项目群真机实测 192.168.31.204）：
 #    data-share 声明的 "kwinklibrary/books" 实际落在
@@ -50,24 +60,43 @@ check_container() {
 #    是安装目录里的空壳）。
 #    挂错的表现：容器 healthy、页面能打开、接口全 200，但往 ingest 投书毫无反应，
 #    看起来像「监听坏了」，其实是挂在空目录上。
-#
-# 取值顺序（不依赖共享目录的声明顺序，避免多一个共享就整体错位）：
-#   1. TRIM_DATA_SHARE_PATHS 里 basename 与共享名一致的项（fnOS 注入，`:` 分隔）
-#   2. /vol*/@appshare/kwinklibrary/<name> 通配兜底（卷号不同也能命中）
-#   3. 实测路径硬兜底
+#    所以下面【绝不在 ${TRIM_APPDEST}/share 或 @appshare 下 mkdir】——
+#    自己造同名空壳会把真实共享目录遮住。
 #
 # 注：本机没有 fnOS，无法验证「注入列表的顺序是否等于声明顺序」，所以这里
 #     刻意不按位置取，只按目录名匹配 —— 位置推断未实测，不写进逻辑。
-resolve_data_share_dir() {
-  local share_name="$1"
+read_override() {
+  # $1 = paths.conf 里的键；有非空值则输出并返回 0
+  local key="$1" val=""
+  [ -f "$PATHS_CONF" ] || return 1
+  val="$(sed -n "s/^${key}=//p" "$PATHS_CONF" 2>/dev/null | head -n 1 | tr -d '\r')"
+  [ -n "$val" ] || return 1
+  printf '%s' "$val"
+}
+
+resolve_data_dir() {
+  local name="$1"
+  local key="$2"
+  local override=""
   local candidate=""
   local matched=""
 
+  # 0. 向导指定目录（严格校验，填错只回退不中断）
+  if override="$(read_override "$key")"; then
+    if [ -d "$override" ]; then
+      log_msg "使用向导指定目录 ${name}: $override"
+      printf '%s' "$override"
+      return 0
+    fi
+    log_msg "WARN: 向导指定的 ${name} 目录不存在或不是目录，已回退自动解析: $override"
+  fi
+
+  # 1. TRIM_DATA_SHARE_PATHS 按目录名匹配
   if [ -n "${TRIM_DATA_SHARE_PATHS:-}" ]; then
     local IFS_OLD="$IFS"
     IFS=':'
     for candidate in $TRIM_DATA_SHARE_PATHS; do
-      if [ -d "$candidate" ] && [ "$(basename "$candidate")" = "$share_name" ]; then
+      if [ -d "$candidate" ] && [ "$(basename "$candidate")" = "$name" ]; then
         matched="$candidate"
         break
       fi
@@ -76,19 +105,29 @@ resolve_data_share_dir() {
   fi
 
   if [ -n "$matched" ]; then
-    echo "$matched"
+    printf '%s' "$matched"
     return 0
   fi
 
+  # 2. 共享目录通配兜底
   local cand
-  for cand in /vol*/@appshare/kwinklibrary/"$share_name"; do
+  for cand in /vol*/@appshare/kwinklibrary/"$name"; do
     if [ -d "$cand" ]; then
-      echo "$cand"
+      printf '%s' "$cand"
       return 0
     fi
   done
 
-  echo "/vol2/@appshare/kwinklibrary/$share_name"
+  # 3. 兜底：应用私有数据目录下自建（什么都不填也能用）
+  local fallback="${TRIM_PKGVAR}/${name}"
+  if mkdir -p "$fallback" 2>/dev/null; then
+    log_msg "WARN: 未找到 ${name} 共享目录，改用应用私有目录: $fallback"
+    printf '%s' "$fallback"
+    return 0
+  fi
+
+  log_msg "WARN: ${name} 目录全部解析失败，退回声明路径（可能不可用）"
+  printf '/vol2/@appshare/kwinklibrary/%s' "$name"
 }
 
 start_app() {
@@ -102,22 +141,23 @@ start_app() {
 
   # 运行数据目录（配置、用户、日志、转换临时文件）。这里建的是 ${TRIM_PKGVAR} 下的
   # 应用私有目录，归我们自己管，不是平台托管目录，建它没有副作用。
-  mkdir -p "${TRIM_PKGVAR}/config" 2>/dev/null || true
+  KWINK_CONFIG_HOST_DIR="${TRIM_PKGVAR}/config"
+  mkdir -p "$KWINK_CONFIG_HOST_DIR" 2>/dev/null || true
 
-  # 书库与自动入库目录由 fnOS 的 data-share 创建并授权，这里【绝不 mkdir】：
-  # 自行创建同名目录会在安装目录下造出空壳，把真实共享目录遮住，
-  # 结果就是「投书没反应」。找不到只记日志，让它退化到兜底路径。
-  KWINK_BOOKS_HOST_DIR="$(resolve_data_share_dir books)"
-  KWINK_INGEST_HOST_DIR="$(resolve_data_share_dir ingest)"
-  export KWINK_BOOKS_HOST_DIR KWINK_INGEST_HOST_DIR
+  # 书库与自动入库目录：向导指定 > data-share 共享目录 > 私有目录自建。
+  # 仍然【不做】的是在 ${TRIM_APPDEST}/share 或 @appshare 下 mkdir 同名目录——
+  # 那会造出空壳把真实共享目录遮住，症状是「投书没反应」而容器一切正常。
+  KWINK_BOOKS_HOST_DIR="$(resolve_data_dir books kwink_books_dir)"
+  KWINK_INGEST_HOST_DIR="$(resolve_data_dir ingest kwink_ingest_dir)"
+  export KWINK_CONFIG_HOST_DIR KWINK_BOOKS_HOST_DIR KWINK_INGEST_HOST_DIR
 
   if [ ! -d "$KWINK_BOOKS_HOST_DIR" ]; then
-    log_msg "WARN: 书库共享目录不存在: $KWINK_BOOKS_HOST_DIR"
+    log_msg "WARN: 书库目录不存在: $KWINK_BOOKS_HOST_DIR"
   else
     log_msg "书库目录: $KWINK_BOOKS_HOST_DIR"
   fi
   if [ ! -d "$KWINK_INGEST_HOST_DIR" ]; then
-    log_msg "WARN: 自动入库共享目录不存在: $KWINK_INGEST_HOST_DIR"
+    log_msg "WARN: 自动入库目录不存在: $KWINK_INGEST_HOST_DIR"
   else
     log_msg "自动入库目录: $KWINK_INGEST_HOST_DIR"
   fi

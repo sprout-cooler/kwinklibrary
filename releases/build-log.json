@@ -28,5 +28,15 @@
     "cwa_ref": "v4.0.8",
     "commit": null,
     "note": "首个对外版本（manifest changelog 对齐 README 后重建）"
+  },
+  {
+    "ts": "2026-12-20T16:28:20.098Z",
+    "appname": "kwinklibrary",
+    "version": "0.1.2",
+    "platform": "all",
+    "fpk": "kwinklibrary_0.1.2_all_20261220.fpk",
+    "cwa_ref": "v4.0.8",
+    "commit": "2f22e97",
+    "note": "加安装向导（两个目录可留空、留空有默认值）+ config_callback 重建容器 + compose 相对路径默认值"
   }
 ]

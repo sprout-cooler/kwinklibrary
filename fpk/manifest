@@ -8,7 +8,7 @@
 ;   4. 配置与运行数据挂 ${TRIM_PKGVAR}（升级保留）
 ;   5. platform=all ≠ 镜像多架构：镜像自身仍须 x86_64 + arm64 双架构
 appname=kwinklibrary
-version=0.1.1
+version=0.1.2
 display_name=KwinkLibrary 电子书库
 desc=第三方二创，非官方发行版。扔进去就入库、入库就转格式的自建电子书库：共享目录投书自动入库，内置 calibre 按设定格式转换，元数据与封面支持豆瓣检索（封面经服务端代理拉取，不再 418）。<br>基于 Calibre-Web Automated，与 Calibre-Web / LinuxServer.io / calibre 官方团队无隶属或背书关系。
 source=thirdparty
@@ -32,4 +32,4 @@ ctl_stop=true
 service_port=39233
 checkport=true
 
-changelog=0.1.1：首个版本。共享目录投书自动入库（书库 kwinklibrary/books、投书口 kwinklibrary/ingest），入库确认成功后删除源文件且不留备份（失败时源文件保留，不会被吞）；入库后按设定格式自动转换；豆瓣元数据检索（ISBN 直查 + subject_suggest 建议接口，封面经服务端代理拉取解决 418）。基线锁定 Calibre-Web-Automated v4.0.8。
+changelog=0.1.2：新增安装向导，装的时候就把「书库 kwinklibrary/books、投书口 kwinklibrary/ingest 在哪、投完源文件会被删」讲清楚；两个目录可用向导改成任意已存在的宿主路径，两项都能留空 —— 留空就用共享目录，共享目录没建出来时自动在应用私有数据目录下自建，装完即能投书；填错只记日志并自动回退，不会装坏。应用设置里改了目录会自动重建容器生效。

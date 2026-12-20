@@ -15,8 +15,8 @@
 #      /vol<N>/@appshare/<appname>/<name>
 #    而 ${TRIM_APPDEST}/share 指向 /vol<N>/@appcenter/<appname>/share —— 安装目录里的空壳。
 #    挂错的表现：容器 healthy、页面能打开、接口全 200，但往 ingest 投书毫无反应。
-#    真实路径由 cmd/main 的 resolve_data_share_dir() 按目录名解析后经
-#    KWINK_BOOKS_HOST_DIR / KWINK_INGEST_HOST_DIR 传入下面 volumes。
+#    真实路径由 cmd/main 的 resolve_data_dir() 按目录名解析（向导指定 > 共享目录 >
+#    私有目录自建）后经 KWINK_BOOKS_HOST_DIR / KWINK_INGEST_HOST_DIR 传入下面 volumes。
 #
 # ⚠️ container_name 必须与 cmd/main 的 CONTAINER_NAME 完全一致（status 检查用）。
 # ⚠️ 镜像 tag 必须与 manifest.version 一致：构建脚本会回填，不要手改成 latest，
@@ -24,7 +24,7 @@
 
 services:
   calibre-web:
-    image: kwink/kwinklibrary:0.1.1
+    image: kwink/kwinklibrary:0.1.2
     container_name: kwinklibrary
     restart: unless-stopped
     ports:
@@ -41,6 +41,11 @@ services:
       # inotify 事件传不到容器内），可改成轮询模式排障：CWA_WATCH_MODE=poll
       # - CWA_WATCH_MODE=poll
     volumes:
-      - ${TRIM_PKGVAR}/config:/config
-      - ${KWINK_BOOKS_HOST_DIR:-/vol2/@appshare/kwinklibrary/books}:/calibre-library
-      - ${KWINK_INGEST_HOST_DIR:-/vol2/@appshare/kwinklibrary/ingest}:/cwa-book-ingest
+      # 三个宿主路径都由 cmd/main 解析后 export 成 KWINK_*_HOST_DIR：
+      #   向导指定的目录 > data-share 共享目录 > ${TRIM_PKGVAR} 下自建
+      # 这里写成相对路径默认值（./config、./books、./ingest）是为了「不填也能起」：
+      # 手工 docker compose up 时相对源码目录解析，目录不存在由 Docker 自动创建，
+      # 不需要先手工 mkdir。经 fpk 启动时这些变量一定有值，不会走到相对默认值。
+      - ${KWINK_CONFIG_HOST_DIR:-./config}:/config
+      - ${KWINK_BOOKS_HOST_DIR:-./books}:/calibre-library
+      - ${KWINK_INGEST_HOST_DIR:-./ingest}:/cwa-book-ingest

@@ -189,12 +189,16 @@ function checkDataDirs(dir) {
       if (!text.includes(must)) problems.push(`compose 未挂载 ${must}（基线镜像的固定容器内路径）`);
     }
   }
-  for (const script of ["cmd/install_callback", "cmd/upgrade_callback", "cmd/main"]) {
+  for (const script of ["cmd/install_callback", "cmd/upgrade_callback", "cmd/config_callback", "cmd/main"]) {
     const p = path.join(dir, script);
     if (!fs.existsSync(p)) continue;
     fs.readFileSync(p, "utf8").split(/\r?\n/).forEach((line, i) => {
-      if (/mkdir\s+-p\s+.*(SHARE|books|ingest)/i.test(line) && !/#/.test(line)) {
-        problems.push(`${script}:${i + 1} 可能在平台托管目录上 mkdir（会造空壳遮住真实共享目录）`);
+      const t = line.trim();
+      if (t.startsWith("#") || !/\bmkdir\b/.test(t)) return;
+      // 只禁止在【平台托管位置】造目录（空壳会遮住真实共享目录）；
+      // 在 ${TRIM_PKGVAR} 下自建是允许的 —— 那是应用私有目录，也是「什么都不填也能用」的兜底。
+      if (t.includes("@appshare") || t.includes("TRIM_APPDEST}/share") || /\/vol\d/.test(t)) {
+        problems.push(`${script}:${i + 1} 在平台托管位置 mkdir（会造空壳遮住真实共享目录）：${t}`);
       }
     });
   }
@@ -204,6 +208,60 @@ function checkDataDirs(dir) {
     fail("挂错时表现为「投书没反应」而容器一切正常，必须在打包前拦下");
   }
   console.log("🔍 数据目录挂载检查通过（未挂 APPDEST/share，三个容器内路径齐备）");
+}
+
+/**
+ * 向导表单门禁。
+ *   平台把向导字段变成【不带 TRIM_ 前缀】的环境变量（开发者文档「向导变量」），
+ *   所以字段名就是对外契约：cmd 脚本里用到的 kwink_* 变量必须在这里有对应字段，
+ *   否则「用户填了但不生效」这种错 fnpack 的结构校验查不出来，只能装机后才发现。
+ *   wizard/ 目录本身必须存在（fnpack 校验），且不能是空目录（空目录过不了 git/fnpack）。
+ */
+function checkWizard(dir) {
+  const wdir = path.join(dir, "wizard");
+  if (!fs.existsSync(wdir)) fail("缺少 wizard/ 目录（fnpack 结构校验要求）");
+  const files = fs.readdirSync(wdir).filter((f) => fs.statSync(path.join(wdir, f)).isFile());
+  if (!files.length) fail("wizard/ 是空目录：平台要求该目录存在，空目录会被 git/fnpack 丢掉");
+
+  const fields = new Set();
+  for (const name of files) {
+    let data;
+    try {
+      data = JSON.parse(fs.readFileSync(path.join(wdir, name), "utf8"));
+    } catch (e) {
+      fail(`wizard/${name} 不是合法 JSON（安装时表单会直接报错）：${e.message}`);
+    }
+    if (!Array.isArray(data) || !data.length) {
+      fail(`wizard/${name} 必须是非空 JSON 数组，元素形如 {stepTitle, items[]}`);
+    }
+    data.forEach((step, si) => {
+      if (!step || typeof step.stepTitle !== "string" || !Array.isArray(step.items)) {
+        fail(`wizard/${name} 第 ${si + 1} 步缺 stepTitle 或 items`);
+      }
+      step.items.forEach((it, ii) => {
+        const where = `wizard/${name} 第 ${si + 1} 步第 ${ii + 1} 项`;
+        if (!it || typeof it.type !== "string") fail(`${where} 缺 type`);
+        if (it.type === "tips") {
+          if (!it.helpText) fail(`${where} type=tips 必须用 helpText（实测字段名）`);
+          return;
+        }
+        if (!it.field) fail(`${where} 缺 field（字段名会变成环境变量名）`);
+        fields.add(it.field);
+      });
+    });
+  }
+
+  const referenced = new Set();
+  for (const script of ["cmd/main", "cmd/install_callback", "cmd/config_callback"]) {
+    const p = path.join(dir, script);
+    if (!fs.existsSync(p)) continue;
+    for (const m of fs.readFileSync(p, "utf8").matchAll(/kwink_[a-z0-9_]+/g)) referenced.add(m[0]);
+  }
+  const missing = [...referenced].filter((v) => !fields.has(v));
+  if (missing.length) {
+    fail(`cmd 脚本引用了向导里没有的变量：${missing.join(", ")}（向导字段名 = 环境变量名，填了才会生效）`);
+  }
+  console.log(`🔍 向导表单检查通过（${files.join(", ")}；字段: ${[...fields].sort().join(", ") || "无"}）`);
 }
 
 /** 包目录里只允许出现构建输入；残留的 .fpk / .tgz 会让「哪份才是最新」变成双真相源。 */
@@ -334,6 +392,7 @@ function build(opts) {
   checkPackDirClean(dir);
   checkComposeInterpolation(dir);
   checkDataDirs(dir);
+  checkWizard(dir);
   normalizeTextFiles(dir);
 
   console.log(`🔨 fnpack 打包: ${dir}`);

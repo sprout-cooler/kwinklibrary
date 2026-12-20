@@ -1,16 +1,55 @@
 #!/bin/bash
-# install_callback —— 应用文件安装完成后执行：准备运行数据目录。
+# install_callback —— 应用文件安装完成后执行：准备运行数据目录 + 保存安装向导里填的目录。
 # 幂等：重复执行（重装/修复）不报错。
 
 VAR_DIR="${TRIM_PKGVAR}"
+PATHS_CONF="${VAR_DIR}/paths.conf"
 mkdir -p "$VAR_DIR" "$VAR_DIR/config" 2>/dev/null || true
 
-# ⚠️ 绝不要在这里 mkdir 书库 / 自动入库目录！
+# ⚠️ 绝不要在这里 mkdir 书库 / 自动入库目录（指 ${TRIM_APPDEST}/share 或 @appshare 下的同名目录）！
 #    data-share 声明的共享目录由 fnOS 创建并授权，真实位置是
 #      /vol<N>/@appshare/kwinklibrary/<books|ingest>
 #    自行 mkdir 会在【安装目录】下造出同名空壳，把真实共享目录遮住，
 #    结果就是「往 ingest 投书毫无反应」，而容器状态一切正常，极难定位。
-#    真实路径解析与挂载由 cmd/main 的 resolve_data_share_dir() 负责。
+#    路径解析与挂载由 cmd/main 的 resolve_data_dir() 负责（它只在私有目录兜底时自建）。
+
+# ── 保存向导填写的目录覆盖值 ─────────────────────────────────────────────────
+# 平台把向导字段变成【不带 TRIM_ 前缀】的环境变量（见开发者文档「向导变量」），
+# 但「start 时是否还会重新注入」文档没有写死，所以这里落盘到 paths.conf，
+# 由 cmd/main 每次启动读取 —— 不依赖平台在每次 start 都回放向导值。
+#
+# 语义：变量【被定义过】才写（值可以是空）。空值 = 用户留空 = 用共享目录默认值。
+#       变量完全没定义（例如没有向导的旧流程）时保持 paths.conf 原样，不清配置。
+read_conf() {
+  [ -f "$PATHS_CONF" ] || return 1
+  sed -n "s/^$1=//p" "$PATHS_CONF" 2>/dev/null | head -n 1 | tr -d '\r'
+}
+
+save_paths_conf() {
+  [ -n "${kwink_books_dir+set}${kwink_ingest_dir+set}" ] || return 0
+
+  local books ingest
+  books="$(read_conf kwink_books_dir)"
+  ingest="$(read_conf kwink_ingest_dir)"
+  # 去掉可能的 CR/LF，防止写入多行破坏格式
+  if [ -n "${kwink_books_dir+set}" ]; then
+    books="$(printf '%s' "$kwink_books_dir" | tr -d '\r\n')"
+  fi
+  if [ -n "${kwink_ingest_dir+set}" ]; then
+    ingest="$(printf '%s' "$kwink_ingest_dir" | tr -d '\r\n')"
+  fi
+
+  {
+    echo "# kwinklibrary 目录覆盖配置：由安装/配置向导写入。留空 = 用 data-share 默认共享目录。"
+    echo "# 由 cmd/main 在每次启动时读取；改这里不会立即生效，请走「应用设置」保存。"
+    echo "kwink_books_dir=${books}"
+    echo "kwink_ingest_dir=${ingest}"
+  } > "$PATHS_CONF" 2>/dev/null || true
+
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - paths.conf: books='${books}' ingest='${ingest}'" >> "${VAR_DIR}/app.log"
+}
+
+save_paths_conf
 
 # 记录 data-share 是否就绪，便于排障时一眼看出问题
 if [ -n "${TRIM_DATA_SHARE_PATHS:-}" ]; then

@@ -134,8 +134,9 @@
 | 项目 | 用途 | 地址 |
 |---|---|---|
 | 官网 | 项目对外主页 | <https://blog.kwink.cn> |
-| Gitee 仓库 | 主远端 | **待建**（占位 `https://gitee.com/cool_fashion_palace_2514978304/kwinklibrary`） |
-| GitCode 仓库 | 镜像远端 | **待建**（占位 `https://gitcode.com/qq_38832318/kwinklibrary`） |
+| Gitee 仓库 | 主远端 | `git@gitee.com:cool_fashion_palace_2514978304/kwinklibrary.git` |
+| GitCode 仓库 | 镜像远端 | `git@gitcode.com:qq_38832318/kwinklibrary.git` |
+| GitHub 仓库 | 镜像远端 | `git@github.com:sprout-cooler/kwinklibrary.git`（**仓库尚未创建**：本机令牌无 `repo` scope，建仓 API 返回 403） |
 
 > 以 `git remote -v` 为唯一事实来源；remote URL 绝不含明文 token（一律 SSH）。
 

@@ -2,3 +2,4 @@
 # 校验：sha256sum -c CHECKSUMS.txt（在 releases/ 目录内执行）
 5735d372c841d5625843dfed359c72b8fc832c9bf9a7ef30bd2c85e87a6073c1  kwinklibrary_0.1.2_all_20261220.fpk
 81be0bfa6dab97ca418d17e42472401f89c8d6563d3faf58c1c2f34f5a96201a  kwinklibrary_0.1.2_amd64_image.tar
+6b4946b5d95b4cb3cf857b68f509cf26a86bb3dec626c48830fded36438cd75f  kwinklibrary_0.1.2_src.tar.gz

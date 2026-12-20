@@ -38,5 +38,18 @@
     "cwa_ref": "v4.0.8",
     "commit": "2f22e97",
     "note": "加安装向导（两个目录可留空、留空有默认值）+ config_callback 重建容器 + compose 相对路径默认值"
+  },
+  {
+    "ts": "2026-12-20T16:52:00.000Z",
+    "appname": "kwinklibrary",
+    "version": "0.1.2",
+    "platform": "all",
+    "fpk": "kwinklibrary_0.1.2_all_20261220.fpk",
+    "cwa_ref": "v4.0.8",
+    "commit": "cb83da1",
+    "image": "kwink/kwinklibrary:0.1.2 (+ latest)",
+    "index_digest": "sha256:a32df90e51fbe874e6a55b26bf626feee95b2af2f88e26203b08a517df812eb6",
+    "platforms": ["linux/amd64", "linux/arm64"],
+    "note": "首次推送 Docker Hub：amd64 manifest sha256:1486b411 / arm64 manifest sha256:e338974c；buildx build --load 分架构构建 → docker push 分架构 → imagetools create 用 manifest digest 合成（用分架构 tag 会带进 unknown/unknown 的 attestation 条目，已被弃用）。回读：0.1.2 与 latest 的 index digest 一致、只含 amd64+arm64；docker pull 的 RepoDigests 与 index digest 相同"
   }
 ]

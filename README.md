@@ -27,7 +27,7 @@
 
 | 版本 | 日期 | 变更要点 |
 |---|---|---|
-| 0.1.2 | 2026-12-21 | **补上安装向导，并把「目录可选」做成不留坑的形式**：① 安装第一步就讲清书库 `kwinklibrary/books` 与投书口 `kwinklibrary/ingest` 的位置、投书姿势，以及「入库确认后删源文件、失败保留」，不再让用户装完自己猜目录在哪；② 第二步给两个**可留空**的输入框，想把书库/入库目录放到别的存储上时填宿主绝对路径；③ **向导不强制**：两项都留空就是默认值 —— 用共享目录；万一平台没把共享目录建出来，自动在应用私有数据目录下建 `books` / `ingest` 顶上，**装完即能投书**；④ 填了但目录不存在时只记 `WARN` 并**自动回退**，不因填错装坏；⑤ 「应用设置」里改目录后 `config_callback` 自动重建容器让新挂载生效（以前改配置不会生效）；⑥ compose 挂载默认值改为相对路径 `./config`、`./books`、`./ingest`，手工 `docker compose up` 时目录由 Docker 自动创建，不必先手工建目录。 |
+| 0.1.2 | 2026-12-21 | **补上安装向导，并把「目录可选」做成不留坑的形式**：① 安装第一步就讲清书库 `kwinklibrary/books` 与投书口 `kwinklibrary/ingest` 的位置、投书姿势，以及「入库确认后删源文件、失败保留」，不再让用户装完自己猜目录在哪；② 第二步给两个**可留空**的输入框，想把书库/入库目录放到别的存储上时填宿主绝对路径；③ **向导不强制**：两项都留空就是默认值 —— 用共享目录；万一平台没把共享目录建出来，自动在应用私有数据目录下建 `books` / `ingest` 顶上，**装完即能投书**；④ 填了但目录不存在时只记 `WARN` 并**自动回退**，不因填错装坏；⑤ 「应用设置」里改目录后 `config_callback` 自动重建容器让新挂载生效（以前改配置不会生效）；⑥ compose 挂载默认值改为相对路径 `./config`、`./books`、`./ingest`，手工 `docker compose up` 时目录由 Docker 自动创建，不必先手工建目录；⑦ **镜像已发布到 Docker Hub**：`kwink/kwinklibrary:0.1.2` 与 `latest` 指向同一个 index digest（`sha256:a32df90e…`），`linux/amd64` + `linux/arm64` 双架构都在，安装时由平台自行拉取，不再需要先手工导镜像。 |
 | 0.1.1 | 2026-12-20 | **首个对外版本，跑通「投书即入库」全链路**：① 基线锁定 **Calibre-Web-Automated `v4.0.8`**（双架构，amd64/arm64 都在），确认其 `FROM ghcr.io/linuxserver/baseimage-ubuntu:noble`，据此按合规要求换掉启动横幅与捐赠链接里的 LinuxServer.io 品牌串；② 书库与入库目录按已定共享名挂到 `kwinklibrary/books` / `kwinklibrary/ingest`，实测投书后书出现在书库；③ **入库后源文件删除且不留备份**（`auto_backup_imports` 默认改为 0），并加约束「必须确认书已写进 Calibre 数据库后才删，未确认成功则保留在 ingest 里」——这条覆盖了立项时「保留源文件」的旧写法，理由见下；④ 豆瓣修复落地：封面服务端补 `Referer`（实测同一张图不带 Referer 418、带则 200）、检索改 `subject_suggest`、纯 ISBN 走 `/isbn/` 直查、失败按「网络错误/上游非 2xx/解析失败/无结果」分类记日志。 |
 | 0.1.0（未发布） | 2026-12-20 | 内部构建，未对外：包体缺 `wizard/` 目录，被打包门禁拦下，版本号作废。正式对外从 0.1.1 起。 |
 | 立项 | 2026-12-20 | **项目立项，只落文档与目录骨架**：① 路线定为「自建镜像 + amd64/arm64 双架构推送 + 源码公开」，基线选 CWA 而非原版 calibre-web；② 定下三个数据目录的落点（书库与自动入库目录走 data-share 共享，配置与运行数据走 `TRIM_PKGVAR`），理由见开发文档；③ 豆瓣 provider 补丁方案与逐文件改动清单定稿；④ 合规义务落点写清。 |
@@ -116,10 +116,13 @@ docker run -d --name kwinklibrary \
 > 容器内固定路径：配置 `/config`、书库 **`/calibre-library`**（不是 `/books`）、自动入库 `/cwa-book-ingest`；
 > Web 端口 `8083`。`PUID`/`PGID` 决定容器内 `abc` 用户的 uid/gid，须与三个目录的属主一致。
 
-### 方式三：离线导入镜像（镜像还没推到 Docker Hub 时走这个）
+### 方式三：离线导入镜像（NAS 拉不到 Docker Hub 时）
 
 `.fpk` 只装外壳，**镜像要另外存在**。NAS 上若还没有 `kwink/kwinklibrary:<本包版本>`，
 安装会在「初始化 docker-project」这一步失败 —— 平台自己 `docker compose up` 时拉不到镜像。
+
+镜像**已发布到 Docker Hub**（`0.1.2` 与 `latest` 同一 index digest，amd64 + arm64 双架构），
+能上网时安装会自动拉取，**不需要**本节步骤。只有在 NAS 拉不动 Docker Hub（DNS 污染、内网无出口）时：
 
 1. 把 `releases/kwinklibrary_0.1.2_amd64_image.tar`（595 MB，**只含 amd64**）拷到 NAS；
 2. 在 NAS 上执行 `docker load -i kwinklibrary_0.1.2_amd64_image.tar`，
@@ -129,7 +132,7 @@ docker run -d --name kwinklibrary \
 
 > 校验：`sha256sum kwinklibrary_0.1.2_amd64_image.tar` 应为
 > `81be0bfa6dab97ca418d17e42472401f89c8d6563d3faf58c1c2f34f5a96201a`（见 `releases/CHECKSUMS.txt`）。
-> **arm64 机型不能用这个 tar**（本仓库当前只构建了 amd64 镜像），需要 arm64 镜像另行构建。
+> **arm64 机型不能用这个 tar**；arm64 请直接从 Docker Hub 拉（`docker pull kwink/kwinklibrary:0.1.2`）。
 
 ---
 
@@ -228,10 +231,10 @@ docker run -d --name kwinklibrary \
 ### 安装时提示「无法安装，安装时初始化 docker-project 失败」，向导也没出现
 
 - **原因**：飞牛在安装阶段就自己去 `docker compose up` 初始化 Docker 项目，而 compose 里的
-  `image: kwink/kwinklibrary:<版本>` 在 NAS 本地不存在、也拉不到（本项目镜像还没推到 Docker Hub）。
+  `image: kwink/kwinklibrary:<版本>` 在 NAS 本地不存在、也拉不到（NAS 出不去 Docker Hub，或拉取被 DNS 污染打歪）。
   安装流程在这一步就中断，所以**向导都还没弹出来** —— 不是向导写坏了。
-- **处置**：先按「方式三：离线导入镜像」`docker load`，`docker images kwink/kwinklibrary` 能看到
-  对应版本后再重装。
+- **处置**：镜像已发布到 Docker Hub（`0.1.2` / `latest`，双架构）。若 NAS 拉不动，按「方式三：离线导入镜像」
+  `docker load` —— 注意离线 tar 只有 amd64，arm64 机型必须走网络拉取。
 - **重装仍报同样错**：先 `docker rm -f kwinklibrary` 清掉上次残留容器 —— 容器名是固定的，
   残留会让 compose 报名字冲突，症状与拉不到镜像很像。
 - 装成功但页面打不开，属于另一类问题，按下面「打不开页面 / 端口冲突」排查。

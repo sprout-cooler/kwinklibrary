@@ -130,6 +130,62 @@ resolve_data_dir() {
   printf '/vol2/@appshare/kwinklibrary/%s' "$name"
 }
 
+# ── 把目录解析结果落到 compose 同目录的 .env ─────────────────────────────────
+#
+# 真机实测（192.168.31.204，0.1.2）：飞牛【自己】按 docker-project 资源执行
+# docker compose，cmd/main 的 start 根本没被调用（appdata/app.log 里没有
+# "Starting kwinklibrary..."，只有 install_callback 的两行），于是脚本里 export 的
+# KWINK_*_HOST_DIR 传不进 compose，compose 落到了相对默认值，实际挂载变成
+#   /vol2/@appcenter/kwinklibrary/docker/{config,books,ingest}   ← 安装目录
+# 升级换安装目录就等于丢库，用户向导里填的目录也完全不生效。
+#
+# 解法：写 compose 同目录的 .env —— compose 把它当项目级变量来源，与调用方环境无关。
+# 同一台真机实测：`docker compose config` 会读同目录 .env，且支持 ${A:-${B}/x} 嵌套默认值。
+ENV_FILE="${COMPOSE_DIR}/.env"
+
+sync_host_dirs() {
+  KWINK_CONFIG_HOST_DIR="${TRIM_PKGVAR}/config"
+  KWINK_BOOKS_HOST_DIR="$(resolve_data_dir books kwink_books_dir)"
+  KWINK_INGEST_HOST_DIR="$(resolve_data_dir ingest kwink_ingest_dir)"
+  export KWINK_CONFIG_HOST_DIR KWINK_BOOKS_HOST_DIR KWINK_INGEST_HOST_DIR
+
+  mkdir -p "$KWINK_CONFIG_HOST_DIR" 2>/dev/null || true
+  mkdir -p "$COMPOSE_DIR" 2>/dev/null || true
+
+  {
+    echo "# 由 cmd/main envsync 自动生成，请勿手改（改目录走「应用设置」→ 配置向导）"
+    echo "# 原因：飞牛自己跑 docker compose，不继承本脚本的 export，只能靠同目录 .env 传值"
+    echo "KWINK_CONFIG_HOST_DIR=${KWINK_CONFIG_HOST_DIR}"
+    echo "KWINK_BOOKS_HOST_DIR=${KWINK_BOOKS_HOST_DIR}"
+    echo "KWINK_INGEST_HOST_DIR=${KWINK_INGEST_HOST_DIR}"
+  } > "$ENV_FILE" 2>/dev/null || log_msg "WARN: 写 $ENV_FILE 失败，挂载可能退回安装目录"
+
+  log_msg "目录: config=${KWINK_CONFIG_HOST_DIR} books=${KWINK_BOOKS_HOST_DIR} ingest=${KWINK_INGEST_HOST_DIR}"
+  migrate_legacy_dirs
+}
+
+# 0.1.2 及以前误挂到安装目录下的数据搬一次：只在目标为空时搬，绝不覆盖已有数据。
+migrate_legacy_dirs() {
+  local pair legacy target name
+  for pair in "books:${KWINK_BOOKS_HOST_DIR}" "ingest:${KWINK_INGEST_HOST_DIR}" "config:${KWINK_CONFIG_HOST_DIR}"; do
+    name="${pair%%:*}"
+    target="${pair#*:}"
+    legacy="${COMPOSE_DIR}/${name}"
+    [ "$legacy" != "$target" ] || continue
+    [ -d "$legacy" ] || continue
+    [ -n "$(ls -A "$legacy" 2>/dev/null)" ] || continue
+    if [ -n "$(ls -A "$target" 2>/dev/null)" ]; then
+      log_msg "迁移跳过 ${name}：目标已有数据，保留原样 $target"
+      continue
+    fi
+    if cp -a "$legacy/." "$target/" 2>>"$LOG_FILE"; then
+      log_msg "已迁移旧目录 ${name}: $legacy -> $target"
+    else
+      log_msg "WARN: 迁移失败 ${name}: $legacy -> $target"
+    fi
+  done
+}
+
 start_app() {
   log_msg "Starting kwinklibrary..."
   [ -f "$COMPOSE_FILE" ] || { err_msg "Missing compose file: $COMPOSE_FILE"; exit 1; }
@@ -139,17 +195,8 @@ start_app() {
     return 0
   fi
 
-  # 运行数据目录（配置、用户、日志、转换临时文件）。这里建的是 ${TRIM_PKGVAR} 下的
-  # 应用私有目录，归我们自己管，不是平台托管目录，建它没有副作用。
-  KWINK_CONFIG_HOST_DIR="${TRIM_PKGVAR}/config"
-  mkdir -p "$KWINK_CONFIG_HOST_DIR" 2>/dev/null || true
-
-  # 书库与自动入库目录：向导指定 > data-share 共享目录 > 私有目录自建。
-  # 仍然【不做】的是在 ${TRIM_APPDEST}/share 或 @appshare 下 mkdir 同名目录——
-  # 那会造出空壳把真实共享目录遮住，症状是「投书没反应」而容器一切正常。
-  KWINK_BOOKS_HOST_DIR="$(resolve_data_dir books kwink_books_dir)"
-  KWINK_INGEST_HOST_DIR="$(resolve_data_dir ingest kwink_ingest_dir)"
-  export KWINK_CONFIG_HOST_DIR KWINK_BOOKS_HOST_DIR KWINK_INGEST_HOST_DIR
+  # 解析三个宿主目录 + 写 compose 同目录 .env（原因见 sync_host_dirs 注释）
+  sync_host_dirs
 
   if [ ! -d "$KWINK_BOOKS_HOST_DIR" ]; then
     log_msg "WARN: 书库目录不存在: $KWINK_BOOKS_HOST_DIR"
@@ -206,6 +253,7 @@ status_app() {
 
 case "$1" in
   start)   start_app ;;
+  envsync) sync_host_dirs ;;
   stop)    stop_app ;;
   status)
     # 0=运行中 3=未运行（fnOS 应用中心按这两个退出码判定；3 必须显式返回）

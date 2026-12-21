@@ -15,4 +15,10 @@ if [ ! -d "${TRIM_PKGVAR}/config" ]; then
   echo "$(date '+%Y-%m-%d %H:%M:%S') - WARN: ${TRIM_PKGVAR}/config 不存在，配置可能在升级中丢失" >> "$LOG_FILE"
 fi
 
+# 升级会替换整个安装目录，compose 同目录的 .env 也会丢，这里必须重写一次，
+# 否则平台启动 compose 时会退回默认值（0.1.2 就是因此挂到了安装目录）。
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+/bin/bash "${SCRIPT_DIR}/main" envsync >> "$LOG_FILE" 2>&1 || \
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - WARN: envsync 失败，挂载可能退回安装目录" >> "$LOG_FILE"
+
 exit 0

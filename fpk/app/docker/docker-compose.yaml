@@ -24,7 +24,7 @@
 
 services:
   calibre-web:
-    image: kwink/kwinklibrary:0.1.2
+    image: kwink/kwinklibrary:0.1.3
     container_name: kwinklibrary
     restart: unless-stopped
     ports:
@@ -41,11 +41,11 @@ services:
       # inotify 事件传不到容器内），可改成轮询模式排障：CWA_WATCH_MODE=poll
       # - CWA_WATCH_MODE=poll
     volumes:
-      # 三个宿主路径都由 cmd/main 解析后 export 成 KWINK_*_HOST_DIR：
-      #   向导指定的目录 > data-share 共享目录 > ${TRIM_PKGVAR} 下自建
-      # 这里写成相对路径默认值（./config、./books、./ingest）是为了「不填也能起」：
-      # 手工 docker compose up 时相对源码目录解析，目录不存在由 Docker 自动创建，
-      # 不需要先手工 mkdir。经 fpk 启动时这些变量一定有值，不会走到相对默认值。
-      - ${KWINK_CONFIG_HOST_DIR:-./config}:/config
-      - ${KWINK_BOOKS_HOST_DIR:-./books}:/calibre-library
-      - ${KWINK_INGEST_HOST_DIR:-./ingest}:/cwa-book-ingest
+      # 三个宿主路径由 cmd/main 解析后写进【同目录 .env】（install/config/upgrade 回调都会触发）。
+      # 为什么不能只靠 export：真机实测飞牛自己跑 docker compose，不继承 cmd/main 的环境，
+      # 0.1.2 因此落到相对默认值、挂到了安装目录 @appcenter/.../app/docker 下（升级即丢库）。
+      # 默认值用 ${TRIM_PKGVAR}（真机实测该 compose 支持嵌套默认值），保证 .env 丢失时
+      # 也不会写进安装目录。
+      - ${KWINK_CONFIG_HOST_DIR:-${TRIM_PKGVAR}/config}:/config
+      - ${KWINK_BOOKS_HOST_DIR:-${TRIM_PKGVAR}/books}:/calibre-library
+      - ${KWINK_INGEST_HOST_DIR:-${TRIM_PKGVAR}/ingest}:/cwa-book-ingest

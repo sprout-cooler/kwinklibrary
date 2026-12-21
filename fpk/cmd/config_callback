@@ -43,6 +43,10 @@ if [ -n "${kwink_books_dir+set}${kwink_ingest_dir+set}" ]; then
   log_msg "paths.conf 已更新: books='${books}' ingest='${ingest}'"
 fi
 
+# 目录变了必须重写 compose 同目录 .env：平台自己跑 compose，不继承脚本 export，
+# 只改 paths.conf 而不改 .env 的后果就是「设置了没生效」。
+/bin/bash "$SCRIPT_DIR/main" envsync >> "$LOG_FILE" 2>&1 || log_msg "WARN: envsync 失败，新目录可能不生效"
+
 # 只在容器真的在跑时重启；应用处于停止状态时不主动拉起（用户的停止意图优先）。
 if docker inspect -f '{{.State.Running}}' "$CONTAINER_NAME" 2>/dev/null | grep -q '^true$'; then
   log_msg "按新配置重建容器..."

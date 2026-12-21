@@ -1,4 +1,4 @@
-# image/ —— 自建镜像构建输入
+﻿# image/ —— 自建镜像构建输入
 
 只放**构建输入**，`releases/` 才是最终产物落点。
 
@@ -82,14 +82,18 @@ docker rmi kwink/kwinklibrary:<版本>-amd64 kwink/kwinklibrary:<版本>-arm64  
 
 | 项 | 值 |
 |---|---|
-| `kwink/kwinklibrary:0.1.2` index digest | `sha256:a32df90e51fbe874e6a55b26bf626feee95b2af2f88e26203b08a517df812eb6` |
+| `kwink/kwinklibrary:0.1.3` index digest | `sha256:01bfe785b9ea8d0fb3ef36fa2d99b3df99dbff0557c0c780d49b729771fec991` |
 | `kwink/kwinklibrary:latest` index digest | 同上（**两个 tag 指向同一个 index**，已回读断言） |
-| `linux/amd64` manifest | `sha256:1486b41114b3a918cf87d42689b12e59d9980b9743d303fb9083c19f0ce20129` |
-| `linux/arm64` manifest | `sha256:e338974c0dec950d0660070e43ac254b42d30346492f49e9b494f61b453c474d` |
+| `linux/amd64` manifest | `sha256:b01d1b796dcd3c6151258ce72dcdd2c306f1ef6b0c81f54141ce886c46ce244a` |
+| `linux/arm64` manifest | `sha256:5f4a1ed3ab558b547f599ea6e56b58c1fd091380270534865e874838b5ae9c6d` |
+| 上一版 `0.1.2` index digest | `sha256:a32df90e51fbe874e6a55b26bf626feee95b2af2f88e26203b08a517df812eb6`（amd64 `1486b411…` / arm64 `e338974c…`，保留可回滚） |
 
-回读验证（`imagetools inspect`）：两个 tag 下只列 `linux/amd64` + `linux/arm64`，无 `unknown/unknown`；
-`docker pull` 后 `RepoDigests` = 上面的 index digest；`docker run` 两个架构都输出
-`KWINKLIBRARY_VERSION=0.1.2`、`KWINKLIBRARY_CWA_REF=v4.0.8`。
+回读验证（`imagetools inspect`）：两个 tag 下只列 `linux/amd64` + `linux/arm64`，无 `unknown/unknown`。
+
+> 0.1.3 的镜像内容与 0.1.2 相同（改动只在 fpk 壳：`.env` 传递目录 + 迁移），
+> 但 compose 的 `image:` tag 与 `manifest.version` 强绑定，所以必须按 0.1.3 重新打 tag 并双架构推全。
+> 构建命令与 0.1.2 完全一致，只是 `APP_VERSION=0.1.3`；amd64/arm64 两次 `--load` 后推分架构 tag，
+> 再用两个**manifest digest**（不是 tag）`imagetools create` 合成 index，避免带上 attestation 的 `unknown/unknown`。
 
 未做：干净环境（无本地缓存）的 arm64 二次拉取验证 —— 本机已有同 tag，`docker pull` 显示
 `Image is up to date`，不能作为拉取证据；arm64 侧的实际证据是推送时逐层 `Pushed` + index 内含其 manifest。

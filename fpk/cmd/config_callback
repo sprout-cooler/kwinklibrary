@@ -43,20 +43,20 @@ if [ -n "${kwink_books_dir+set}${kwink_ingest_dir+set}" ]; then
   log_msg "paths.conf 已更新: books='${books}' ingest='${ingest}'"
 fi
 
-# 目录变了必须重写 compose 同目录 .env：平台自己跑 compose，不继承脚本 export，
-# 只改 paths.conf 而不改 .env 的后果就是「设置了没生效」。
-/bin/bash "$SCRIPT_DIR/main" envsync >> "$LOG_FILE" 2>&1 || log_msg "WARN: envsync 失败，新目录可能不生效"
-
-# 只在容器真的在跑时重启；应用处于停止状态时不主动拉起（用户的停止意图优先）。
+# 目录变了必须重写 compose 同目录 .env，并在容器运行时按新目录重建：
+# 平台自己跑 compose，只改 paths.conf 而不改 .env 的后果就是「设置了没生效」
+# （0.1.2 / 0.1.3 两次真机反馈都是这个）。
 if docker inspect -f '{{.State.Running}}' "$CONTAINER_NAME" 2>/dev/null | grep -q '^true$'; then
   log_msg "按新配置重建容器..."
-  if /bin/bash "$SCRIPT_DIR/main" restart >> "$LOG_FILE" 2>&1; then
+  if /bin/bash "$SCRIPT_DIR/main" syncstart >> "$LOG_FILE" 2>&1; then
     log_msg "容器已按新配置重建"
   else
     log_msg "ERROR: 按新配置重建容器失败，详见 $LOG_FILE"
   fi
 else
-  log_msg "容器未运行，跳过重建（下次启动生效）"
+  # 用户的「停止」意图优先：只落 .env，下次启动生效
+  /bin/bash "$SCRIPT_DIR/main" envsync >> "$LOG_FILE" 2>&1 || log_msg "WARN: envsync 失败"
+  log_msg "容器未运行，已写入 .env，跳过重建（下次启动生效）"
 fi
 
 exit 0

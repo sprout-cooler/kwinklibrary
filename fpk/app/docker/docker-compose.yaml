@@ -24,7 +24,7 @@
 
 services:
   calibre-web:
-    image: kwink/kwinklibrary:0.1.3
+    image: kwink/kwinklibrary:0.1.4
     container_name: kwinklibrary
     restart: unless-stopped
     ports:

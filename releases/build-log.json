@@ -64,5 +64,15 @@
     "cwa_ref": "v4.0.8",
     "commit": "78b2764",
     "note": "修 0.1.2 真机暴露的目录错位：main envsync 写 compose 同目录 .env + 迁移旧数据；入口说明强制带 :39233"
+  },
+  {
+    "ts": "2026-12-21T15:33:19.469Z",
+    "appname": "kwinklibrary",
+    "version": "0.1.4",
+    "platform": "all",
+    "fpk": "kwinklibrary_0.1.4_all_20261221.fpk",
+    "cwa_ref": "v4.0.8",
+    "commit": "de4813f",
+    "note": "修 .env 写错目录（安装布局平铺）：自动探测 compose 目录 + 回调主动重建；向导目录不存在则创建/明确报错不回退；入口改 type=url 新标签页打开"
   }
 ]

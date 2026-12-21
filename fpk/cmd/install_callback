@@ -61,7 +61,7 @@ fi
 # 目录解析结果写进 compose 同目录 .env：真机实测飞牛自己跑 docker compose，
 # 不继承本脚本/main 的环境变量，只靠 export 会退化成相对默认值（挂到安装目录）。
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-/bin/bash "${SCRIPT_DIR}/main" envsync >> "${VAR_DIR}/app.log" 2>&1 || \
-  echo "$(date '+%Y-%m-%d %H:%M:%S') - WARN: envsync 失败，挂载可能退回安装目录" >> "${VAR_DIR}/app.log"
+/bin/bash "${SCRIPT_DIR}/main" syncstart >> "${VAR_DIR}/app.log" 2>&1 || \
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - WARN: syncstart 失败，挂载可能退回默认目录" >> "${VAR_DIR}/app.log"
 
 exit 0

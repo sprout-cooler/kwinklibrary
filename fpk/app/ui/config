@@ -3,7 +3,7 @@
     "kwinklibrary.main": {
       "title": "电子书库",
       "icon": "ICON.PNG",
-      "type": "iframe",
+      "type": "url",
       "protocol": "http",
       "port": "39233",
       "url": "/",

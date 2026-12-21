@@ -1,10 +1,10 @@
-<div align="center">
+﻿<div align="center">
 
 # KwinkLibrary
 
 **扔进去就入库，入库就转格式 —— 飞牛 fnOS 上的自建电子书库**
 
-`应用 0.1.3` · `镜像 kwink/kwinklibrary:0.1.3` · `基线 Calibre-Web-Automated v4.0.8`
+`应用 0.1.4` · `镜像 kwink/kwinklibrary:0.1.4` · `基线 Calibre-Web-Automated v4.0.8`
 
 </div>
 

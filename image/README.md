@@ -82,7 +82,10 @@ docker rmi kwink/kwinklibrary:<版本>-amd64 kwink/kwinklibrary:<版本>-arm64  
 
 | 项 | 值 |
 |---|---|
-| `kwink/kwinklibrary:0.1.3` index digest | `sha256:01bfe785b9ea8d0fb3ef36fa2d99b3df99dbff0557c0c780d49b729771fec991` |
+| `kwink/kwinklibrary:0.1.4` index digest | `sha256:08bdebdc9f077bb06593898165d4ad150f0da3f90af30737535d4b424e85c42c` |
+| `kwink/kwinklibrary:latest` | 同上（两个 tag 同一 index，已回读断言） |
+| `0.1.4` 分架构 manifest | amd64 `sha256:596296fc47be09b25f984ed502d249b3d9a510d6f16bacf109c46ae8386d7eda` / arm64 `sha256:16cef998ff346785838a2a319ae10e92414955322a5f62536c7474fc51eae03d` |
+| 上一版 `0.1.3` index digest | `sha256:01bfe785b9ea8d0fb3ef36fa2d99b3df99dbff0557c0c780d49b729771fec991`（保留可回滚） |
 | `kwink/kwinklibrary:latest` index digest | 同上（**两个 tag 指向同一个 index**，已回读断言） |
 | `linux/amd64` manifest | `sha256:b01d1b796dcd3c6151258ce72dcdd2c306f1ef6b0c81f54141ce886c46ce244a` |
 | `linux/arm64` manifest | `sha256:5f4a1ed3ab558b547f599ea6e56b58c1fd091380270534865e874838b5ae9c6d` |

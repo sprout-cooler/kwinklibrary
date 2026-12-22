@@ -58,10 +58,32 @@ else
   echo "$(date '+%Y-%m-%d %H:%M:%S') - WARN: TRIM_DATA_SHARE_PATHS 为空，共享目录可能未创建" >> "${VAR_DIR}/app.log"
 fi
 
-# 目录解析结果写进 compose 同目录 .env：真机实测飞牛自己跑 docker compose，
-# 不继承本脚本/main 的环境变量，只靠 export 会退化成相对默认值（挂到安装目录）。
+# 目录解析结果写进 compose 字面量：真机实测飞牛自己跑 docker compose，不继承本脚本/
+# cmd/main 的环境变量，只靠 export / 同目录 .env 都不生效（平台在建容器时就把路径定死了）。
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-/bin/bash "${SCRIPT_DIR}/main" syncstart >> "${VAR_DIR}/app.log" 2>&1 || \
-  echo "$(date '+%Y-%m-%d %H:%M:%S') - WARN: syncstart 失败，挂载可能退回默认目录" >> "${VAR_DIR}/app.log"
+/bin/bash "${SCRIPT_DIR}/main" applyvolumes >> "${VAR_DIR}/app.log" 2>&1 || \
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - WARN: applyvolumes 失败，compose 挂载可能仍是旧路径" >> "${VAR_DIR}/app.log"
+
+# 关键一步：平台的 start 只做 `docker compose start`（真机报错 "service has no container to start"），
+# 永远不重建容器，所以改完 compose 必须自己重建一次，向导里填的路径才能当场生效。
+# 权限来自 config/privilege 的 join-groups:["docker"]（与本机 kwinkguide/kwinklineup 同款写法）。
+# compose 在 <APPDEST>/docker；脚本自己所在的 /var/apps/<app>/cmd 下面没有 docker/，
+# 所以只能靠 TRIM_APPDEST 定位（真机实测：/var/apps/kwinklibrary/docker 不存在）。
+COMPOSE_DIR=""
+for cand in "${TRIM_APPDEST}/docker" "${TRIM_APPDEST}/app/docker"; do
+  if [ -f "${cand}/docker-compose.yaml" ] || [ -f "${cand}/docker-compose.yml" ]; then
+    COMPOSE_DIR="$cand"; break
+  fi
+done
+if [ -z "$COMPOSE_DIR" ]; then
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - WARN: 未找到 compose 目录，跳过重建" >> "${VAR_DIR}/app.log"
+elif ! docker info >/dev/null 2>&1; then
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - WARN: 无 docker 权限（用户未在 docker 组），跳过重建；需重装或重启应用后生效" >> "${VAR_DIR}/app.log"
+elif ( cd /tmp && docker compose -p kwinklibrary -f "${COMPOSE_DIR}/docker-compose.yaml" up -d --force-recreate --remove-orphans ) \
+       >> "${VAR_DIR}/app.log" 2>&1; then
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - 容器已按新挂载重建" >> "${VAR_DIR}/app.log"
+else
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - WARN: 容器重建失败（平台随后仍会自己 up 一次）" >> "${VAR_DIR}/app.log"
+fi
 
 exit 0

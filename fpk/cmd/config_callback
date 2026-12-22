@@ -43,20 +43,27 @@ if [ -n "${kwink_books_dir+set}${kwink_ingest_dir+set}" ]; then
   log_msg "paths.conf 已更新: books='${books}' ingest='${ingest}'"
 fi
 
-# 目录变了必须重写 compose 同目录 .env，并在容器运行时按新目录重建：
-# 平台自己跑 compose，只改 paths.conf 而不改 .env 的后果就是「设置了没生效」
-# （0.1.2 / 0.1.3 两次真机反馈都是这个）。
-if docker inspect -f '{{.State.Running}}' "$CONTAINER_NAME" 2>/dev/null | grep -q '^true$'; then
-  log_msg "按新配置重建容器..."
-  if /bin/bash "$SCRIPT_DIR/main" syncstart >> "$LOG_FILE" 2>&1; then
-    log_msg "容器已按新配置重建"
-  else
-    log_msg "ERROR: 按新配置重建容器失败，详见 $LOG_FILE"
-  fi
+# 目录变了必须把新路径写进 compose（字面量），再重建容器；否则平台只做 compose start，
+# 老的挂载会一直沿用下去（真机实测）。docker 权限来自 config/privilege 的 join-groups。
+if /bin/bash "$SCRIPT_DIR/main" applyvolumes >> "$LOG_FILE" 2>&1; then
+  log_msg "已把新目录写入 compose"
 else
-  # 用户的「停止」意图优先：只落 .env，下次启动生效
-  /bin/bash "$SCRIPT_DIR/main" envsync >> "$LOG_FILE" 2>&1 || log_msg "WARN: envsync 失败"
-  log_msg "容器未运行，已写入 .env，跳过重建（下次启动生效）"
+  log_msg "ERROR: applyvolumes 失败，新目录可能不生效（详见 $LOG_FILE）"
 fi
 
+COMPOSE_DIR=""
+for cand in "${TRIM_APPDEST}/docker" "${TRIM_APPDEST}/app/docker"; do
+  if [ -f "${cand}/docker-compose.yaml" ] || [ -f "${cand}/docker-compose.yml" ]; then
+    COMPOSE_DIR="$cand"; break
+  fi
+done
+if [ -z "$COMPOSE_DIR" ]; then
+  log_msg "WARN: 未找到 compose 目录，无法重建容器"
+elif ! docker info >/dev/null 2>&1; then
+  log_msg "WARN: 无 docker 权限（用户未在 docker 组），新目录将在有权限后生效"
+elif ( cd /tmp && docker compose -p kwinklibrary -f "${COMPOSE_DIR}/docker-compose.yaml" up -d --force-recreate --remove-orphans ) >> "$LOG_FILE" 2>&1; then
+  log_msg "容器已按新挂载重建"
+else
+  log_msg "WARN: 容器重建失败，新目录将在下次启动时生效"
+fi
 exit 0

@@ -74,5 +74,55 @@
     "cwa_ref": "v4.0.8",
     "commit": "de4813f",
     "note": "修 .env 写错目录（安装布局平铺）：自动探测 compose 目录 + 回调主动重建；向导目录不存在则创建/明确报错不回退；入口改 type=url 新标签页打开"
+  },
+  {
+    "ts": "2026-12-21T16:38:09.999Z",
+    "appname": "kwinklibrary",
+    "version": "0.1.5",
+    "platform": "all",
+    "fpk": "kwinklibrary_0.1.5_all_20261221.fpk",
+    "cwa_ref": "v4.0.8",
+    "commit": "596e533",
+    "note": "换架构：回调把目录写成 compose 字面量（平台按文件起容器，.env/export 均无效）；移除对 docker CLI 的依赖（package 用户无 docker.sock 权限）"
+  },
+  {
+    "ts": "2026-12-22T07:22:55.752Z",
+    "appname": "kwinklibrary",
+    "version": "0.1.5",
+    "platform": "all",
+    "fpk": "kwinklibrary_0.1.5_all_20261222.fpk",
+    "cwa_ref": "v4.0.8",
+    "commit": "596e533",
+    "note": "join-groups:[docker] 给回调最小 docker 权限；install/config/upgrade 回调改完 compose 立即 up --force-recreate，向导路径当场生效"
+  },
+  {
+    "ts": "2026-12-22T07:28:08.178Z",
+    "appname": "kwinklibrary",
+    "version": "0.1.5",
+    "platform": "all",
+    "fpk": "kwinklibrary_0.1.5_all_20261222_1.fpk",
+    "cwa_ref": "v4.0.8",
+    "commit": "596e533",
+    "note": "新增 install_init 前置钩子：在建容器之前把向导路径写成 compose 字面量"
+  },
+  {
+    "ts": "2026-12-22T07:34:19.342Z",
+    "appname": "kwinklibrary",
+    "version": "0.1.5",
+    "platform": "all",
+    "fpk": "kwinklibrary_0.1.5_all_20261222_2.fpk",
+    "cwa_ref": "v4.0.8",
+    "commit": "596e533",
+    "note": "install_init 改为后台看守：compose 一落地立刻改写，抢在平台建容器之前"
+  },
+  {
+    "ts": "2026-12-22T07:49:25.796Z",
+    "appname": "kwinklibrary",
+    "version": "0.1.5",
+    "platform": "all",
+    "fpk": "kwinklibrary_0.1.5_all_20261222_3.fpk",
+    "cwa_ref": "v4.0.8",
+    "commit": "596e533",
+    "note": "修 COMPOSE_DIR 定位（/var/apps/<app>/docker 不存在，改用 TRIM_APPDEST）+ 回调 cd /tmp 重建 + 区分无权限日志"
   }
 ]

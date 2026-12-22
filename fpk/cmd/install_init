@@ -1,4 +1,62 @@
 #!/bin/bash
-# install_init —— 安装前执行。此时 TRIM_PKGVAR 尚不可用，只做无副作用的准备。
-# 目录创建放到 install_callback（那时运行数据目录才由系统准备好）。
+# cmd/install_init —— 安装前置钩子（在平台创建 docker 项目/容器之前执行）
+#
+# 为什么必须在这里写 compose：真机实测（192.168.31.204，2026-12-22）
+#   容器创建时间 15:26:24  ←  比 install_callback（15:26:36）早 12 秒
+#   即平台先建好容器，再跑 install_callback；回调里改 compose 永远赶不上。
+# 而 install_init 在安装最早阶段执行，此时向导值已在环境变量里，
+# 把挂载写成字面量后再让平台建项目，路径就能当场生效，不需要 docker 权限。
+LOG_FILE="${TRIM_PKGVAR}/app.log"
+mkdir -p "${TRIM_PKGVAR}" 2>/dev/null || true
+log_msg() {
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - install_init: $1" >> "$LOG_FILE"
+}
+
+log_msg "enter (books='${kwink_books_dir:-}' ingest='${kwink_ingest_dir:-}')"
+
+# 向导值落 paths.conf：后续 applyvolumes / 启动都用它（与 install_callback 同格式，幂等）
+PATHS_CONF="${TRIM_PKGVAR}/paths.conf"
+{
+  echo "# kwinklibrary 目录覆盖配置：由安装/配置向导写入。留空 = 用 data-share 默认共享目录。"
+  echo "# 由 cmd/main 在每次启动时读取；改这里不会立即生效，请走「应用设置」保存。"
+  echo "kwink_books_dir=$(printf '%s' "${kwink_books_dir:-}" | tr -d '\r\n')"
+  echo "kwink_ingest_dir=$(printf '%s' "${kwink_ingest_dir:-}" | tr -d '\r\n')"
+} > "$PATHS_CONF" 2>/dev/null || log_msg "WARN: 写 paths.conf 失败"
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# 优先用安装包自带的 app/docker；已被平台平铺到目标目录时回落到 <APPDEST>/docker
+COMPOSE_DIR=""
+for cand in "${TRIM_APPDEST}/app/docker" "${TRIM_APPDEST}/docker"; do
+  if [ -f "${cand}/docker-compose.yaml" ] || [ -f "${cand}/docker-compose.yml" ]; then
+    COMPOSE_DIR="$cand"; break
+  fi
+done
+
+if [ -z "$COMPOSE_DIR" ]; then
+  # 真机实测：install_init 在 15:28:52 执行时包里的 compose 还没落地（平台先跑钩子、
+  # 后解包、最后才创建容器 15:31:19）。所以不能在这里同步等待（会拖住安装），
+  # 改为派生一个后台看守：文件一出现立刻改写，通常仍早于平台建容器。
+  log_msg "compose 尚未落地，启动后台看守（最多 6 分钟）"
+  nohup bash -c '
+    log="$1"; SCRIPT_DIR="$2"; APPDEST="$3"
+    for i in $(seq 1 180); do
+      for cand in "$APPDEST/docker" "$APPDEST/app/docker"; do
+        if [ -f "$cand/docker-compose.yaml" ] || [ -f "$cand/docker-compose.yml" ]; then
+          echo "$(date "+%Y-%m-%d %H:%M:%S") - install_init(后台): 发现 compose 于 $cand，开始改写" >> "$log"
+          /bin/bash "$SCRIPT_DIR/main" applyvolumes >> "$log" 2>&1 && \
+            echo "$(date "+%Y-%m-%d %H:%M:%S") - install_init(后台): 改写完成" >> "$log"
+          exit 0
+        fi
+      done
+      sleep 2
+    done
+    echo "$(date "+%Y-%m-%d %H:%M:%S") - install_init(后台): 6 分钟内未见 compose，放弃" >> "$log"
+  ' _ "$LOG_FILE" "$SCRIPT_DIR" "${TRIM_APPDEST}" >/dev/null 2>&1 &
+  exit 0
+fi
+
+log_msg "compose 目录: $COMPOSE_DIR"
+/bin/bash "${SCRIPT_DIR}/main" applyvolumes >> "$LOG_FILE" 2>&1 \
+  || log_msg "WARN: applyvolumes 失败，平台将用默认挂载"
+
 exit 0

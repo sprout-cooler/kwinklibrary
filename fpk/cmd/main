@@ -175,6 +175,60 @@ resolve_data_dir() {
 # 同一台真机实测：`docker compose config` 会读同目录 .env，且支持 ${A:-${B}/x} 嵌套默认值。
 ENV_FILE="${COMPOSE_DIR}/.env"
 
+# ── 把目录解析结果【直接写成 compose 里的字面量】──────────────────────────────
+#
+# 三版真机反馈的最终结论（192.168.31.204，2026-12-21/22）：
+#   1) export 环境变量无效——平台自己跑 compose，不继承脚本环境；
+#   2) 同目录 .env 也无效——平台那个「设置 → 存储位置」表格才是真正的挂载来源，
+#      它按自己的映射渲染，不读 .env；
+#   3) 真机实验（决定性）：把 compose 的 volumes 改成【字面量绝对路径】后，
+#      以 `docker compose -p kwinklibrary up -d --force-recreate` 重建，Mounts 立刻变成
+#      /vol3/1000/books/library、/vol2/1000/autoaddbooks —— 说明只要没有变量，
+#      任何一方渲染出来的都是这个路径，谁也别想覆盖。
+#   4) 另一个关键事实：生命周期脚本以 run-as=package（用户 kwinklibrary）运行，
+#      没有 docker.sock 权限（真机日志：permission denied），所以脚本里【不能】依赖
+#      docker compose 重建容器；容器由平台拉起，我们只负责把 compose 文件写对。
+#
+# 因此这里改成「生成而非注入」：sed 把三条 volumes 的宿主侧替换为绝对路径，
+# 幂等、可重复执行，首次改写前留一份 .kwink-bak 备份。
+VOLUME_MARKER="kwinklibrary 由 cmd/main applyvolumes 生成"
+
+apply_compose_volumes() {
+  sync_host_dirs
+  if [ ! -f "$COMPOSE_FILE" ]; then
+    err_msg "找不到 compose 文件: $COMPOSE_FILE"
+    return 1
+  fi
+  [ -f "${COMPOSE_FILE}.kwink-bak" ] || cp -a "$COMPOSE_FILE" "${COMPOSE_FILE}.kwink-bak" 2>/dev/null || true
+
+  # 三条挂载行统一改写成绝对字面量；目标容器内路径作为锚点，不依赖当前写法
+  sed -i \
+    -e "s|^\([[:space:]]*- \).*\(:/config\)[[:space:]]*$|\1${KWINK_CONFIG_HOST_DIR}\2|" \
+    -e "s|^\([[:space:]]*- \).*\(:/calibre-library\)[[:space:]]*$|\1${KWINK_BOOKS_HOST_DIR}\2|" \
+    -e "s|^\([[:space:]]*- \).*\(:/cwa-book-ingest\)[[:space:]]*$|\1${KWINK_INGEST_HOST_DIR}\2|" \
+    "$COMPOSE_FILE" 2>>"$LOG_FILE"
+
+  local got_books got_ingest got_cfg
+  got_books="$(sed -n 's|^[[:space:]]*- \(.*\):/calibre-library[[:space:]]*$|\1|p' "$COMPOSE_FILE" | head -n 1)"
+  got_ingest="$(sed -n 's|^[[:space:]]*- \(.*\):/cwa-book-ingest[[:space:]]*$|\1|p' "$COMPOSE_FILE" | head -n 1)"
+  got_cfg="$(sed -n 's|^[[:space:]]*- \(.*\):/config[[:space:]]*$|\1|p' "$COMPOSE_FILE" | head -n 1)"
+
+  if [ "$got_books" = "$KWINK_BOOKS_HOST_DIR" ] && [ "$got_ingest" = "$KWINK_INGEST_HOST_DIR" ] && [ "$got_cfg" = "$KWINK_CONFIG_HOST_DIR" ]; then
+    log_msg "compose 挂载已写为绝对路径: books=${got_books} ingest=${got_ingest} config=${got_cfg}"
+    # .env 仍然写一份，只作为人肉排查线索，不再被任何逻辑依赖
+    {
+      echo "# ${VOLUME_MARKER}（仅排查用；真正生效的是 compose 里的绝对路径）"
+      echo "KWINK_CONFIG_HOST_DIR=${KWINK_CONFIG_HOST_DIR}"
+      echo "KWINK_BOOKS_HOST_DIR=${KWINK_BOOKS_HOST_DIR}"
+      echo "KWINK_INGEST_HOST_DIR=${KWINK_INGEST_HOST_DIR}"
+    } > "$ENV_FILE" 2>/dev/null || true
+    return 0
+  fi
+
+  err_msg "compose 挂载改写失败（期望 books=${KWINK_BOOKS_HOST_DIR}，实际=${got_books}）"
+  return 1
+}
+
 sync_host_dirs() {
   KWINK_CONFIG_HOST_DIR="${TRIM_PKGVAR}/config"
   KWINK_BOOKS_HOST_DIR="$(resolve_data_dir books kwink_books_dir)"
@@ -218,27 +272,6 @@ migrate_legacy_dirs() {
   done
 }
 
-# ── 回调里主动重建容器 ───────────────────────────────────────────────────────
-#
-# 平台自己会 up 一次，但时机在 install_callback 之前还是之后没有保证；
-# 真机 0.1.3 就是「平台先 up（用了错的目录）→ 之后回调才写配置」，容器不会自己变。
-# 所以回调里写完 .env 立刻 force-recreate，把容器挂载收敛到当前配置；
-# 平台随后那次 up 看到配置没变就只做 no-op。
-reconcile_container() {
-  sync_host_dirs
-  if [ ! -f "$COMPOSE_FILE" ]; then
-    err_msg "找不到 compose 文件: $COMPOSE_FILE"
-    return 1
-  fi
-  log_msg "按当前目录重建容器（compose 目录: $COMPOSE_DIR）"
-  if compose up -d --force-recreate --remove-orphans >> "$LOG_FILE" 2>&1; then
-    log_msg "容器已按当前目录重建完成"
-    return 0
-  fi
-  log_msg "WARN: 容器重建失败（平台随后仍会自己 up 一次），详见 $LOG_FILE"
-  return 1
-}
-
 start_app() {
   log_msg "Starting kwinklibrary..."
   [ -f "$COMPOSE_FILE" ] || { err_msg "Missing compose file: $COMPOSE_FILE"; exit 1; }
@@ -247,8 +280,8 @@ start_app() {
     return 0
   fi
 
-  # 解析三个宿主目录 + 写 compose 同目录 .env（原因见 sync_host_dirs 注释）
-  sync_host_dirs
+  # 解析三个宿主目录 + 把绝对路径写进 compose（原因见 apply_compose_volumes 注释）
+  apply_compose_volumes || true
 
   if [ ! -d "$KWINK_BOOKS_HOST_DIR" ]; then
     log_msg "WARN: 书库目录不存在: $KWINK_BOOKS_HOST_DIR"
@@ -306,7 +339,7 @@ status_app() {
 case "$1" in
   start)   start_app ;;
   envsync) sync_host_dirs ;;
-  syncstart) reconcile_container ;;
+  applyvolumes) apply_compose_volumes ;;
   stop)    stop_app ;;
   status)
     # 0=运行中 3=未运行（fnOS 应用中心按这两个退出码判定；3 必须显式返回）

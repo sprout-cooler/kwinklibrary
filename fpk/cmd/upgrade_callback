@@ -18,7 +18,21 @@ fi
 # 升级会替换整个安装目录，compose 同目录的 .env 也会丢，这里必须重写一次，
 # 否则平台启动 compose 时会退回默认值（0.1.2 就是因此挂到了安装目录）。
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-/bin/bash "${SCRIPT_DIR}/main" syncstart >> "$LOG_FILE" 2>&1 || \
-  echo "$(date '+%Y-%m-%d %H:%M:%S') - WARN: syncstart 失败，挂载可能退回默认目录" >> "$LOG_FILE"
+/bin/bash "${SCRIPT_DIR}/main" applyvolumes >> "$LOG_FILE" 2>&1 || \
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - WARN: applyvolumes 失败，compose 挂载可能仍是旧路径" >> "$LOG_FILE"
+
+# 升级不动用户已选的目录（paths.conf 保留），但要让新容器用上同一批字面量挂载
+COMPOSE_DIR=""
+for cand in "${TRIM_APPDEST}/docker" "${TRIM_APPDEST}/app/docker"; do
+  if [ -f "${cand}/docker-compose.yaml" ] || [ -f "${cand}/docker-compose.yml" ]; then
+    COMPOSE_DIR="$cand"; break
+  fi
+done
+if [ -n "$COMPOSE_DIR" ] && docker info >/dev/null 2>&1; then
+  ( cd /tmp && docker compose -p kwinklibrary -f "${COMPOSE_DIR}/docker-compose.yaml" up -d --force-recreate --remove-orphans ) \
+    >> "$LOG_FILE" 2>&1 || echo "$(date '+%Y-%m-%d %H:%M:%S') - WARN: 升级后容器重建失败" >> "$LOG_FILE"
+else
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - WARN: 升级后无法重建容器（未找到 compose 或无 docker 权限）" >> "$LOG_FILE"
+fi
 
 exit 0

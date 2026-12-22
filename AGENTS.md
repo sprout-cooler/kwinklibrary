@@ -129,6 +129,30 @@
 
 ---
 
+## 6. 飞牛 docker 项目机制（2026-12-22 真机实测，后续开发必须遵守）
+
+这九条全部来自 192.168.31.204 的实测，不是推断。凡涉及挂载/端口/入口的改动，先对照这里。
+
+1. **容器只在安装那一刻创建**：`appcenter-cli start` 执行的是 `docker compose start <service>`，
+   没有容器时报 `service "calibre-web" has no container to start`（错误码 12005），**永不重建**。
+   实测：容器 `Created=15:31:19`，`install_callback` 15:31:32 才写文件 —— 差 13 秒，写文件必输。
+2. **平台不读 compose 同目录的 `.env`**：0.1.4 已把 `.env` 写对位置，平台那次 up 仍渲染成默认值。
+3. **平台不继承生命周期脚本的 `export`**：脚本里 `export KWINK_*_HOST_DIR` 对平台那次 compose 无效。
+4. **`install_init` 是最早的钩子，能拿到向导值，但那时包文件还没落地**（实测 `未找到 compose 目录`）；
+   派生「后台看守」轮询等文件出现再改写同样输（实测仍晚 10 秒）。不要在这条路上再试。
+5. **正解是 `config/privilege` 的 `join-groups: ["docker"]`**（本机 kwinkguide/kwinklineup 同款）：
+   包用户拿到 docker 权限后，回调里 `docker compose -p kwinklibrary up -d --force-recreate` 一次即可生效。
+   `config/privilege` **没有 per-script run-as**，只有整包级，所以最小权限就是 join-groups，不要上 root。
+   `docker.sock` 是 `root:docker 660`；用户不在组内时报 `permission denied`。
+6. **回调里必须先 `cd /tmp`**：脚本默认 cwd 不可读时 compose 会报
+   `error in parsing "compose-spec.json": stat .: permission denied`。
+7. **包里的 `app/` 会被平铺到安装目录根**：`app/docker` → `<APPDEST>/docker`、`app/ui` → `<APPDEST>/ui`；
+   而 `cmd/` 实际跑在 `/var/apps/<app>/cmd`，其 `../docker` **不存在** —— 定位 compose 只能用 `${TRIM_APPDEST}/docker`。
+8. **应用详情「存储位置」是只读的**，不能靠用户改那三行来换挂载。
+9. **入口不能用 `iframe`**：calibre-web 返回 `X-Frame-Options: SAMEORIGIN` + CSP `default-src 'self'`，
+   飞牛桌面 iframe 打开必然白屏。用 `app/ui/config` 的 `"type": "url"`（浏览器新标签页），
+   并在向导里写清地址必须带 `:39233`（实测 80 端口无监听 → 浏览器报「拒绝连接」）。
+
 ## 7. 关于与仓库地址
 
 | 项目 | 用途 | 地址 |

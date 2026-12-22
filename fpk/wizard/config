@@ -21,6 +21,14 @@
         "required": false,
         "initValue": "",
         "tips": "留空 = 用共享目录 kwinklibrary/ingest。填写后往共享目录投书不再触发入库，请改投你填的目录。"
+      },
+      {
+        "type": "text",
+        "field": "kwink_config_dir",
+        "label": "配置数据目录 /config（宿主绝对路径，留空 = 应用私有数据目录）",
+        "required": false,
+        "initValue": "",
+        "tips": "放 app.db（用户与密码）、cwa.db、日志与转换临时文件，不是书库。留空 = 应用私有数据目录。<br/>⚠️ 改这里等于换一套运行数据：新目录为空时会按全新实例初始化（账号回到 admin / admin123），旧目录数据不删也不移动；只有在新目录为空、旧目录有 app.db 时，应用才会启动时复制过去（日志会写明）。"
       }
     ]
   }

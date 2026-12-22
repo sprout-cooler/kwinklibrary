@@ -26,11 +26,12 @@ read_conf() {
 }
 
 save_paths_conf() {
-  [ -n "${kwink_books_dir+set}${kwink_ingest_dir+set}" ] || return 0
+  [ -n "${kwink_books_dir+set}${kwink_ingest_dir+set}${kwink_config_dir+set}" ] || return 0
 
-  local books ingest
+  local books ingest cfg
   books="$(read_conf kwink_books_dir)"
   ingest="$(read_conf kwink_ingest_dir)"
+  cfg="$(read_conf kwink_config_dir)"
   # 去掉可能的 CR/LF，防止写入多行破坏格式
   if [ -n "${kwink_books_dir+set}" ]; then
     books="$(printf '%s' "$kwink_books_dir" | tr -d '\r\n')"
@@ -38,15 +39,20 @@ save_paths_conf() {
   if [ -n "${kwink_ingest_dir+set}" ]; then
     ingest="$(printf '%s' "$kwink_ingest_dir" | tr -d '\r\n')"
   fi
+  if [ -n "${kwink_config_dir+set}" ]; then
+    cfg="$(printf '%s' "$kwink_config_dir" | tr -d '\r\n')"
+  fi
 
   {
-    echo "# kwinklibrary 目录覆盖配置：由安装/配置向导写入。留空 = 用 data-share 默认共享目录。"
+    echo "# kwinklibrary 目录覆盖配置：由安装/配置向导写入。留空 = 用默认目录。"
+    echo "# books/ingest 默认 data-share 共享目录；config 默认 \${TRIM_PKGVAR}/config。"
     echo "# 由 cmd/main 在每次启动时读取；改这里不会立即生效，请走「应用设置」保存。"
     echo "kwink_books_dir=${books}"
     echo "kwink_ingest_dir=${ingest}"
+    echo "kwink_config_dir=${cfg}"
   } > "$PATHS_CONF" 2>/dev/null || true
 
-  echo "$(date '+%Y-%m-%d %H:%M:%S') - paths.conf: books='${books}' ingest='${ingest}'" >> "${VAR_DIR}/app.log"
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - paths.conf: books='${books}' ingest='${ingest}' config='${cfg}'" >> "${VAR_DIR}/app.log"
 }
 
 save_paths_conf

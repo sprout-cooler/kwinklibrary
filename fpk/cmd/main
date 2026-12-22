@@ -231,6 +231,10 @@ apply_compose_volumes() {
 
 sync_host_dirs() {
   KWINK_CONFIG_HOST_DIR="${TRIM_PKGVAR}/config"
+  # /config 也支持向导覆盖（0.1.6）：填了就走解析/创建/不回退那套，留空用 ${TRIM_PKGVAR}/config
+  if read_override kwink_config_dir >/dev/null 2>&1; then
+    KWINK_CONFIG_HOST_DIR="$(resolve_data_dir config kwink_config_dir)"
+  fi
   KWINK_BOOKS_HOST_DIR="$(resolve_data_dir books kwink_books_dir)"
   KWINK_INGEST_HOST_DIR="$(resolve_data_dir ingest kwink_ingest_dir)"
   export KWINK_CONFIG_HOST_DIR KWINK_BOOKS_HOST_DIR KWINK_INGEST_HOST_DIR
@@ -265,7 +269,11 @@ migrate_legacy_dirs() {
       continue
     fi
     if cp -a "$legacy/." "$target/" 2>>"$LOG_FILE"; then
-      log_msg "已迁移旧目录 ${name}: $legacy -> $target"
+      if [ "$name" = "config" ]; then
+        log_msg "已迁移旧目录 config（含 app.db / 用户与密码）: $legacy -> $target"
+      else
+        log_msg "已迁移旧目录 ${name}: $legacy -> $target"
+      fi
     else
       log_msg "WARN: 迁移失败 ${name}: $legacy -> $target"
     fi

@@ -124,5 +124,15 @@
     "cwa_ref": "v4.0.8",
     "commit": "596e533",
     "note": "修 COMPOSE_DIR 定位（/var/apps/<app>/docker 不存在，改用 TRIM_APPDEST）+ 回调 cd /tmp 重建 + 区分无权限日志"
+  },
+  {
+    "ts": "2026-12-22T08:19:45.762Z",
+    "appname": "kwinklibrary",
+    "version": "0.1.6",
+    "platform": "all",
+    "fpk": "kwinklibrary_0.1.6_all_20261222.fpk",
+    "cwa_ref": "v4.0.8",
+    "commit": "828d927",
+    "note": "新增 /config 目录可配置（向导 + 回调字面量 + 重建）；文档记录平台机制九条"
   }
 ]
